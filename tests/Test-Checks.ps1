@@ -97,7 +97,8 @@ function Get-BackupSigns { $Script:Zeichen }
 $i = Run 'SEC-BACKUP'; Check 'Backup: none found -> neutral hint, no warning' ($i.Count -eq 1 -and $i[0].Data.Stufe -eq '' -and $i[0].Schluessel -eq 'backup-none')
 $Script:Zeichen = @('Macrium Reflect'); $i = Run 'SEC-BACKUP'; Check 'Backup: found -> ok' ($i[0].Data.Stufe -eq 'ok' -and $i[0].Label -match 'Macrium')
 ${function:Get-BackupSigns} = $echt; $Script:Apps = @([pscustomobject]@{ DisplayName = 'Duplicati 2' })
-Check 'Backup: installed program is recognized' (@(Get-BackupSigns) -contains 'Duplicati 2')
+$env:LOCALAPPDATA = Join-Path $TestData 'Local'   # empty on Linux
+try { Check 'Backup: installed program is recognized' (@(Get-BackupSigns) -contains 'Duplicati 2') } finally { $env:LOCALAPPDATA = $alt.L }
 
 # 6) Windows 10 with Extended Security Updates
 $Script:Cv = $null
@@ -108,7 +109,7 @@ foreach ($c in @(@('19045', 6456, $false, '2025-10-14'), @('19045', 6466, $false
     $wi = Get-WindowsSupportInfo
     Check "Support end: $($c[0]).$($c[1]) -> $($c[3])" ($wi.Esu -eq $c[2] -and $wi.Ende.ToString('yyyy-MM-dd') -eq $c[3]) "$($wi.Esu) $($wi.Ende)"
 }
-Remove-Item function:Get-ItemProperty, function:Get-CimInstance
+# Both stay replaced: the next section must not depend on the PC the test runs on
 
 # 7) New security points: only shown if really switched off
 function Get-WindowsSupportInfo { [pscustomobject]@{ Build = '26200'; Version = 'W11'; Ende = $null; Esu = $false; TageSeitUpdate = 1; WuDeaktiviert = $false } }

@@ -138,6 +138,17 @@ $Script:DataDirIsDefault = $true
 Check 'Restore: unprotected default data folder is blocked' ((Invoke-Restore).Status -eq 'GESPERRT')
 Check 'Restore: blocked runs leave no undo marker' (-not (Test-Path (Join-Path $d 'rueckgaengig.json')))
 
+# 9) Restore reports every entry (1.15.2): one failing entry neither stops the others nor gets lost
+$d9 = Join-Path $Script:RunsDir '20990103-000000_apply'; New-Item -ItemType Directory -Force $d9 | Out-Null
+1..3 | ForEach-Object { '{"Regel":"STA-HEAVY","Objekt":"App' + $_ + '","Status":"Undo-Info","Undo":{"Typ":"RegValue","Key":"HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run","Name":"App' + $_ + '"}}' } | Out-File (Join-Path $d9 'actions.jsonl') -Encoding utf8
+$Script:Restored = @()
+function Restore-RegValue($u) { $Script:Restored += [string]$u.Name; if ($u.Name -eq 'App2') { throw 'broken' } }
+$Script:SafeMock = $true; $Script:DataDirIsDefault = $false
+$r9 = $null; $e9 = ''; try { $r9 = Invoke-GuiRestore '20990103-000000' } catch { $e9 = $_.Exception.Message }
+Check 'Restore: all entries are processed, newest first' (($Script:Restored -join ',') -eq 'App3,App2,App1') "$($Script:Restored -join ',') $e9"
+Check 'Restore: result counts restored and failed entries' ($r9 -and $r9.Status -eq 'OK' -and $r9.Wiederhergestellt -eq 2 -and $r9.Fehler -eq 1) "$($r9 | ConvertTo-Json -Compress -Depth 3) $e9"
+Check 'Restore: the failed entry is named with its reason' ($r9 -and @($r9.Details | Where-Object { $_.Status -ne 'OK' -and $_.Objekt -match 'App2' -and $_.Meldung -eq 'broken' }).Count -eq 1)
+
 Remove-Item $TestData -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "$fail test(s) failed" -ForegroundColor Red } else { Write-Host 'All API tests passed' -ForegroundColor Green }
 exit $fail

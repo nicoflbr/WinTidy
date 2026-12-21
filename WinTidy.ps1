@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.15.1'
+$Script:Version = '1.15.2'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -1867,7 +1867,6 @@ public static class WtBurn2 {
 }
 '@
     }
-    $c = $Script:Cfg
     $tj = Get-CpuTjMax $ch.CpuName
     function Sample([string]$Phase, [double]$Sek) {
         $p = Get-CpuPerfSample
@@ -2109,7 +2108,7 @@ $Script:Rules = @(
             }
             if ($w.Empfohlen -and -not $kuerzlich) { New-Item2 ((T 'Component cleanup recommended (backups/disabled features: {0}; Windows decides how much of it is freed)') -f (Fmt-Bytes $w.BackupsBytes)) 0 $null $null 'component-cleanup' }
         }
-        Fix = { param($it) $o = & dism.exe /Online /Cleanup-Image /StartComponentCleanup /English 2>&1; if ($LASTEXITCODE -ne 0) { throw ((T 'Windows could not run the cleanup right now – try again later (DISM code {0})') -f $LASTEXITCODE) }; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
+        Fix = { param($it) $null = & dism.exe /Online /Cleanup-Image /StartComponentCleanup /English 2>&1; if ($LASTEXITCODE -ne 0) { throw ((T 'Windows could not run the cleanup right now – try again later (DISM code {0})') -f $LASTEXITCODE) }; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
     }
 
     [pscustomobject]@{ Id = 'CLN-DUMPS'; Kategorie = 'Speicher'; Titel = (T 'Crash dumps of programs'); Risiko = 'Niedrig'; Wirkung = 'Speicher'; Admin = $false; Standard = $true
@@ -2239,7 +2238,7 @@ $Script:Rules = @(
                 }
             }
         }
-        Fix = { param($it) $o = & pnputil.exe /delete-driver $it.Data 2>&1; if ($LASTEXITCODE -ne 0) { throw (T 'SKIP:Still in use – Windows keeps this driver') }; (T 'removed') }
+        Fix = { param($it) $null = & pnputil.exe /delete-driver $it.Data 2>&1; if ($LASTEXITCODE -ne 0) { throw (T 'SKIP:Still in use – Windows keeps this driver') }; (T 'removed') }
     }
 
     [pscustomobject]@{ Id = 'CLN-ORPHANDIR'; Kategorie = 'Speicher'; Titel = (T 'Folders without a matching installed program'); Risiko = 'Hoch'; Wirkung = 'Speicher/Hygiene'; Admin = $false; Standard = $false; Umkehrbar = $true
@@ -2510,7 +2509,7 @@ $Script:Rules = @(
         }
         Fix = { param($it)
             $wg = Get-WingetPath; if (-not $wg) { throw (T 'winget not found') }
-            $o = & $wg upgrade --id $it.Data --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
+            $null = & $wg upgrade --id $it.Data --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
             if ($LASTEXITCODE -ne 0) { throw ((T 'The update did not work – please try again later or update the program yourself (winget code {0})') -f $LASTEXITCODE) }
             (T 'updated')
         }
@@ -2520,7 +2519,6 @@ $Script:Rules = @(
     [pscustomobject]@{ Id = 'SYS-GHOST'; Kategorie = 'System'; Titel = (T 'Ghost devices (hardware that is no longer connected)'); Risiko = 'Mittel'; Wirkung = 'Hygiene'; Admin = $true; Standard = $true; Endgueltig = $true
         Warum = (T 'Old devices stay registered in Device Manager (e.g. from a previous PC). Only devices that have not been connected for at least GhostDeviceMinDays days are offered - a dock or audio interface that is only unplugged for a while keeps its settings. If a device is connected again, Windows detects it anew. Bluetooth, audio endpoints and printers are excluded.')
         Detect = {
-            $cls = $Script:Cfg.GhostDeviceClasses
             $alle = @(Get-GhostDevices)
             if (-not $alle.Count) { return }
             # Only devices whose last appearance is known and old enough (unknown = not offered)
@@ -4005,7 +4003,8 @@ function Invoke-Restore {
     }
     if (-not $sel) { W (T 'Run not found (or not unique).') 'Red'; return [pscustomobject]@{ Status = 'NICHT-GEFUNDEN'; Lauf = $Script:RestoreRunId; Wiederhergestellt = 0; Fehler = 0; Details = @() } }
     $det = New-Object System.Collections.Generic.List[object]
-    function R([string]$Art, [string]$Obj, [bool]$Ok, [string]$Msg = '') {
+    # The name must not be a built-in alias: aliases win over functions ('R' would start Invoke-History)
+    function Add-RestoreResult([string]$Art, [string]$Obj, [bool]$Ok, [string]$Msg = '') {
         $det.Add([pscustomobject]@{ Art = $Art; Objekt = $Obj; Status = $(if ($Ok) { 'OK' } else { 'Fehler' }); Meldung = $Msg })
         Add-ActionRecord 'RESTORE' "$Art $Obj" $(if ($Ok) { 'OK' } else { 'Fehler' }) 0 $Msg | Out-Null
         W ("  {0} {1}: {2}{3}" -f $(if ($Ok) { 'OK    ' } else { (T 'ERROR ') }), $Art, $Obj, $(if ($Msg) { " ($Msg)" } else { '' })) $(if ($Ok) { 'Green' } else { 'Red' })
@@ -4017,17 +4016,17 @@ function Invoke-Restore {
     $undos = Read-UndoRecords $sel
     foreach ($f in (Get-RegBackupFiles $sel $undos)) {
         $lb = Get-RegBackupLabel $f.BaseName
-        if (-not (Test-RegFileAllowed $f.FullName)) { R (T 'Setting') $lb $false (T 'Unexpected registry path - not imported'); continue }
+        if (-not (Test-RegFileAllowed $f.FullName)) { Add-RestoreResult (T 'Setting') $lb $false (T 'Unexpected registry path - not imported'); continue }
         $null = & reg.exe import $f.FullName 2>&1
-        R (T 'Setting') $lb ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -ne 0) { (T 'reg import error {0}' $LASTEXITCODE) } else { '' })
+        Add-RestoreResult (T 'Setting') $lb ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -ne 0) { (T 'reg import error {0}' $LASTEXITCODE) } else { '' })
     }
     # Scheduled tasks were only disabled - enable them again instead of recreating them from XML
     $idx = Join-Path $sel.FullName 'backup\tasks\index.jsonl'
     if (Test-Path $idx) {
         foreach ($l in (Get-Content $idx -Encoding UTF8 | Where-Object { $_ })) {
             $t = $null; try { $t = $l | ConvertFrom-Json } catch { continue }
-            try { Enable-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -ErrorAction Stop | Out-Null; R (T 'Scheduled task') $t.TaskName $true }
-            catch { R (T 'Scheduled task') $t.TaskName $false $_.Exception.Message }
+            try { Enable-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -ErrorAction Stop | Out-Null; Add-RestoreResult (T 'Scheduled task') $t.TaskName $true }
+            catch { Add-RestoreResult (T 'Scheduled task') $t.TaskName $false $_.Exception.Message }
         }
     }
     # Undo single changes in reverse order
@@ -4068,8 +4067,8 @@ function Invoke-Restore {
                     [IO.Directory]::Move($quelle, $ziel)
                 }
             }
-            R $lb[0] $lb[1] $true
-        } catch { R $lb[0] $lb[1] $false $_.Exception.Message }
+            Add-RestoreResult $lb[0] $lb[1] $true
+        } catch { Add-RestoreResult $lb[0] $lb[1] $false $_.Exception.Message }
     }
     W (T 'Done. For everything else: System Restore (rstrui.exe) with the point "WinTidy <run>".') 'Cyan'
     $okN = @($det | Where-Object Status -eq 'OK').Count

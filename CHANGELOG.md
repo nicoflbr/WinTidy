@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.2 – 2026-12-21
+**Fix: undoing an optimization ("Restore")**
+- Fixed: the helper function that records each restored entry was named `R`, but `r` is a built-in PowerShell alias (`Invoke-History`), and aliases win over functions. Settings were reset on the command line, but every entry printed errors and the result said "0 restored"; if the error was caught further up, restoring stopped after the first entry. This affected all versions so far. The function has a new name; `Test-GuiApi.ps1` now checks a restore with several entries, one of them failing.
+- If you undid an optimization with an older version: run "Restore" for that run again. Values that were changed since then are not overwritten; entries that were already reset are listed as "Changed since".
+- Tests: new `Test-LoadOrder.ps1` (nothing is called before its definition while loading, no function is named like a built-in alias) and `Test-Analyzer.ps1` (PSScriptAnalyzer with `PSScriptAnalyzerSettings.psd1`), both also in the GitHub workflow. A few unused variables were removed.
+
 ## 1.15.1 – 2026-12-21
 **Load-order fix, complete Windows support table, quieter task scan**
 - Fixed: since 1.10.0 WinTidy called `Test-SafeDeleteRoot` while loading the configuration, before the function was defined. Every start printed three "not recognized" errors, and the driver installer folders (CLN-DRIVERINSTALL) were empty, so that rule never found anything. The function now sits above the configuration check. Tests: `Test-Rules.ps1` loads `WinTidy.ps1` in a fresh process and checks that no command-not-found error occurs and, on Windows, that the three default driver installer folders are kept.

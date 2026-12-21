@@ -1098,7 +1098,7 @@ function Start-ExclOp([string]$Mode, $Entry) {
     [void](Start-Op 'silent' $cmd { param($r, $err, $cancelled) Complete-ExclOp $r $err } -Silent)
 }
 function Complete-ExclOp($r, $err) {
-    $p = $State.ExclPending; $State.ExclPending = $null
+    $State.ExclPending = $null
     if (-not $r -or $r.Fehler) {
         $why = $(if ($r) { [string]$r.Fehler } else { [string]$err })
         Write-ErrLog "Exclusions: $why"

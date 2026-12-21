@@ -35,6 +35,8 @@ $Script:Mock = @{}
 function Get-HwMonitorSensors([switch]$NoCache) { @($Script:Mock.Sensors | Where-Object { $_ }) }
 function Get-NvidiaGpus { @($Script:Mock.Gpus | Where-Object { $_ }) }
 function Get-ThermalZones { @($Script:Mock.Zones | Where-Object { $_ }) }
+# fixed, low CPU load: the real load of the test machine would decide between 'hot at light load' and 'busy' at random
+function Get-CpuPerfSample { [pscustomobject]@{ Leistung = 100; Limit = 100; MHz = 4000; Auslastung = 5 } }
 function Get-ThrottleEventCount([int]$Days = 30, [datetime]$Since = [datetime]::MinValue) { if ($Since -gt [datetime]::MinValue) { [int]$Script:Mock.Neu37 } else { [int]$Script:Mock.Ev37 } }
 function Get-DiskHealth { @($Script:Mock.Disks | Where-Object { $_ }) }
 function Get-ChassisInfo { [pscustomobject]@{ Laptop = [bool]$Script:Mock.Laptop; Akku = [bool]$Script:Mock.Akku; HatAkku = [bool]$Script:Mock.HatAkku; Typen = @(); VM = [bool]$Script:Mock.VM; CpuName = [string]$Script:Mock.Cpu } }

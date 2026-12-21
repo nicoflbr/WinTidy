@@ -2640,7 +2640,8 @@ $Win.Add_Closing({
 $Win.Add_Closed({
     try { $Timer.Stop() } catch { }
     try { $ThemeTimer.Stop() } catch { }
-    try { if ($State.Op) { [void]$State.Op.PS.BeginStop($null, $null) } } catch { }
+    # Wait briefly so that a stopped check can end the programs it started (e.g. DISM) before WinTidy is gone
+    try { if ($State.Op) { [void]$State.Op.PS.BeginStop($null, $null); if (-not $State.Op.Silent) { [void]$State.Op.Handle.AsyncWaitHandle.WaitOne(3000) } } } catch { }
     try { $RS.CloseAsync() } catch { }
     try { if ($Script:Mutex) { $Script:Mutex.ReleaseMutex(); $Script:Mutex.Dispose(); $Script:Mutex = $null } } catch { }
 })

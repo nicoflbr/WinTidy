@@ -1,6 +1,7 @@
 ﻿# Test-Storage.ps1 - checks the storage features without Windows: browser caches (CLN-BROWSER: detection, only cache folders,
 # browser open, links, unknown paths), large files (CLN-BIGFILES: only shown, never deleted), the storage figures in the
-# before/after comparison and the check reminder. Works on real folders in the temp folder. Usage: pwsh ./tests/Test-Storage.ps1
+# before/after comparison, the check reminder and the component store analysis (CLN-WINSXS: skipped, time limit, cancel).
+# DISM is never started, own harmless child processes take its place. Works on real folders in the temp folder. Usage: pwsh ./tests/Test-Storage.ps1
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '..'
 $TestData = Join-Path ([IO.Path]::GetTempPath()) 'wintidy-storagetest'
@@ -9,8 +10,8 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $roo
 $Script:Lang = 'en'; $Script:De = $null
 foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Parent -is [System.Management.Automation.Language.NamedBlockAst] -and $n.Parent.Parent -eq $ast }, $false)) { . ([scriptblock]::Create($f.Extent.Text)) }
 foreach ($a in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Parent.Parent -eq $ast -and $n.Left.Extent.Text -match '^\$Script:(DefaultConfig|Friendly|Browser\w+)$' }, $false)) { . ([scriptblock]::Create($a.Extent.Text)) }
-# Only the two storage rules
-$Script:Rules = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ConvertExpressionAst] -and $n.Child -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text -match "^\[pscustomobject\]@\{ Id = 'CLN-(BROWSER|BIGFILES)'" }, $true) | ForEach-Object { & ([scriptblock]::Create($_.Extent.Text)) })
+# Only the storage rules tested here
+$Script:Rules = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ConvertExpressionAst] -and $n.Child -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text -match "^\[pscustomobject\]@\{ Id = 'CLN-(BROWSER|BIGFILES|WINSXS|WINSXS-INFO)'" }, $true) | ForEach-Object { & ([scriptblock]::Create($_.Extent.Text)) })
 $Script:Cfg = @{}; foreach ($k in $Script:DefaultConfig.Keys) { $Script:Cfg[$k] = $Script:DefaultConfig[$k] }
 $Script:DataDir = $TestData; $Script:SnapDir = Join-Path $TestData 'snapshots'; $Script:RunsDir = Join-Path $TestData 'runs'
 New-Item -ItemType Directory -Force $Script:SnapDir, $Script:RunsDir | Out-Null
@@ -162,7 +163,122 @@ $Script:Cfg.CheckReminderDays = 30
 '{}' | Out-File (Join-Path $Script:SnapDir ('{0}_scan.json' -f (Get-Date).AddDays(-2).ToString('yyyyMMdd-HHmmss')))
 Check 'Reminder: recent check -> none' ($null -eq (Get-CheckReminder))
 
-# 7) German texts
+# 7) External programs with a time limit (real child processes)
+$psExe = (Get-Process -Id $PID).Path
+$r = Invoke-ProcessLimited $psExe '-NoProfile -Command "[Console]::Out.Write((''x'' * 300000)); [Console]::Error.Write((''y'' * 300000)); exit 3"' 60
+Check 'Process: 300 KB on both streams without a deadlock, exit code' (-not $r.Zeitlimit -and $r.ExitCode -eq 3 -and $r.Ausgabe.Length -eq 300000 -and $r.Fehlerausgabe.Length -ge 300000) "$($r.Zeitlimit) $($r.ExitCode) $($r.Ausgabe.Length) $($r.Fehlerausgabe.Length)"
+# A shell that starts a second process (like dism.exe -> dismhost.exe); both must be gone afterwards, a foreign one must stay
+if ($env:OS -eq 'Windows_NT') { $longExe = "$env:SystemRoot\System32\cmd.exe"; $longArg = '/d /c "ping.exe -n 120 127.0.0.1 >nul & rem"'; $childName = 'PING' }
+else { $longExe = '/bin/sh'; $longArg = '-c "sleep 120; true"'; $childName = 'sleep' }
+function Get-ChildIds { @(Get-Process -Name $childName -ErrorAction SilentlyContinue | ForEach-Object Id) }
+function Wait-Until([scriptblock]$Cond, [int]$Sec = 15) { $u = [Diagnostics.Stopwatch]::StartNew(); while ($u.Elapsed.TotalSeconds -lt $Sec) { if (& $Cond) { return $true }; Start-Sleep -Milliseconds 50 }; return $false }
+$vor = @(Get-ChildIds)
+$fremd = Start-Process -FilePath $(if ($env:OS -eq 'Windows_NT') { "$env:SystemRoot\System32\ping.exe" } else { '/bin/sleep' }) -ArgumentList $(if ($env:OS -eq 'Windows_NT') { '-n', '120', '127.0.0.1' } else { @('120') }) -PassThru -RedirectStandardOutput (Join-Path $TestData 'fremd.txt')
+try {
+    $vor += $fremd.Id
+    $uhr = [Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-ProcessLimited $longExe $longArg 2
+    $sek = $uhr.Elapsed.TotalSeconds
+    Check 'Process: time limit reported and kept' ($r.Zeitlimit -and $null -eq $r.ExitCode -and $sek -ge 2 -and $sek -lt 12) "$sek s"
+    Check 'Process: time limit ends the program and its child' (Wait-Until { @(Get-ChildIds | Where-Object { $vor -notcontains $_ }).Count -eq 0 } 5) ((Get-ChildIds) -join ',')
+    $err = $null; try { $null = Invoke-ProcessLimited (Join-Path $TestData 'missing.exe') '' 5 } catch { $err = $_.Exception.Message }
+    Check 'Process: a missing program throws' ([bool]$err)
+
+    # 8) Cancel as in the app: BeginStop on the pipeline of a background runspace while the analysis runs
+    $sync = [hashtable]::Synchronized(@{ Danach = $false; Id = 0 })
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Parent -is [System.Management.Automation.Language.NamedBlockAst] -and $n.Parent.Parent -eq $ast }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $ruleTxt = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ConvertExpressionAst] -and $n.Child -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text -match "^\[pscustomobject\]@\{ Id = 'CLN-WINSXS(-INFO)?'" }, $true) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    foreach ($v in @{ Sync = $sync; Data = $TestData; LongExe = $longExe; LongArg = $longArg }.GetEnumerator()) { $rs.SessionStateProxy.SetVariable($v.Key, $v.Value) }
+    $bg = [powershell]::Create(); $bg.Runspace = $rs
+    [void]$bg.AddScript($defs + @'
+
+$Script:Lang = 'en'; $Script:De = $null; $Script:Cache = @{}; $Script:Cfg = @{}; $Script:DataDir = $Data; $Script:RunsDir = $Data; $Script:IsAdmin = $true; $Script:Friendly = @{}; $Script:AreaNames = @{}
+function W { }
+function Get-WtContext { $null }
+function Read-WtExclusions { }
+function Get-HardwarePoints { }
+function Test-RebootPending { $false }
+function Test-ServicingBusy { $false }
+${function:Invoke-ProcessReal} = ${function:Invoke-ProcessLimited}
+function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec) { $Sync.Aufruf = "$Exe $Argumente"; Invoke-ProcessReal $LongExe $LongArg $TimeoutSec }
+$Script:Rules = @(
+'@ + "`n" + $ruleTxt + "`n" + @'
+[pscustomobject]@{ Id = 'X-NEXT'; Kategorie = 'Speicher'; Titel = 'x'; Warum = 'x'; Risiko = 'Info'; Admin = $false; Standard = $true; Detect = { $Sync.Danach = $true }; Fix = $null }
+)
+Get-AllFindings $false $null
+'@)
+    $h = $bg.BeginInvoke()
+    $da = Wait-Until { @(Get-ChildIds | Where-Object { $vor -notcontains $_ }).Count -gt 0 } 30
+    $uhr.Restart()
+    [void]$bg.BeginStop($null, $null)
+    $ende = $h.AsyncWaitHandle.WaitOne(10000); $sek = $uhr.Elapsed.TotalSeconds
+    Check 'Cancel: the analysis was running and stops within 2 seconds' ($da -and $ende -and $sek -lt 2) "running=$da ended=$ende $sek s; $(@($bg.Streams.Error) -join ' | ')"
+    Check 'Cancel: program and child are ended' (Wait-Until { @(Get-ChildIds | Where-Object { $vor -notcontains $_ }).Count -eq 0 } 5)
+    Check 'Cancel: no further rule runs, nothing is stored' (-not $sync.Danach -and "$($bg.InvocationStateInfo.State)" -eq 'Stopped' -and -not (Test-Path (Join-Path $TestData 'winsxs-analyse.json'))) "$($sync.Danach) $($bg.InvocationStateInfo.State)"
+    Check 'DISM is called with a full path and only analyzes' ([string]$sync.Aufruf -match '\\System32\\dism\.exe /Online /Cleanup-Image /AnalyzeComponentStore /English$') $sync.Aufruf
+    $bg.Dispose(); $rs.Dispose()
+    Check 'A foreign process with the same name keeps running' (-not $fremd.HasExited)
+} finally { if (-not $fremd.HasExited) { $fremd.Kill() }; $fremd.WaitForExit() }
+
+# 9) Is Windows installing updates? Only processor time during the sample counts, not the mere existence of TiWorker.exe
+$Script:Ti = @()
+function Get-ServicingCpuTimes { $x = $Script:Ti[0]; if ($Script:Ti.Count -gt 1) { $Script:Ti = @($Script:Ti | Select-Object -Skip 1) }; if ($x -is [string]) { throw $x }; $x }
+$Script:Ti = @(@{}); Check 'Servicing: no TiWorker -> not busy' (-not (Test-ServicingBusy 50))
+$Script:Ti = @(@{ a = 90000 }, @{ a = 90000 }); Check 'Servicing: idle TiWorker (much old processor time) -> not busy' (-not (Test-ServicingBusy 50))
+$Script:Ti = @(@{ a = 90000 }, @{ a = 90040 }); Check 'Servicing: working TiWorker -> busy' (Test-ServicingBusy 50)
+$Script:Ti = @(@{ a = 90000 }, @{ b = 400 }); Check 'Servicing: new TiWorker during the sample -> busy' (Test-ServicingBusy 50)
+$Script:Ti = @('kaputt'); Check 'Servicing: error -> not busy, no exception' (-not (Test-ServicingBusy 50))
+
+# 10) CLN-WINSXS: three reasons for skipping, valid results only in the cache file
+$Script:IsAdmin = $true; $Script:Busy = $false; $Script:Calls = 0; $Deep = $false
+$sxsFile = Join-Path $TestData 'winsxs-analyse.json'
+$gut = "Component Store (WinSxS) information:`r`n    Backups and Disabled Features : 3.50 GB`r`nComponent Store Cleanup Recommended : Yes`r`n"
+function Test-RebootPending { $false }
+function Test-ServicingBusy { if ($Script:Busy -is [string]) { throw $Script:Busy }; $Script:Busy }
+function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec) { $Script:Calls++; if ($Script:Dism -is [string]) { throw $Script:Dism }; $Script:Dism }
+function New-Dism($Code, $Text, $Zeit = $false) { [pscustomobject]@{ Zeitlimit = $Zeit; ExitCode = $Code; Ausgabe = $Text; Fehlerausgabe = '' } }
+function Get-Sxs { $Script:Cache = @{}; $Script:Calls = 0; [pscustomobject]@{ Fund = @(& (Rule 'CLN-WINSXS').Detect); Info = @(& (Rule 'CLN-WINSXS-INFO').Detect) } }
+$Script:Dism = New-Dism 0 $gut
+$Script:Busy = $true; $s = Get-Sxs
+Check 'WinSxS: Windows installs updates -> DISM not started, reason shown, no cache' ($Script:Calls -eq 0 -and $s.Fund.Count -eq 0 -and $s.Info.Count -eq 1 -and $s.Info[0].Label -match 'installing updates' -and -not (Test-Path $sxsFile)) "$($Script:Calls) $($s.Info.Label)"
+$null = & (Rule 'CLN-WINSXS').Detect
+$Script:Busy = $false; $null = & (Rule 'CLN-WINSXS').Detect
+Check 'WinSxS: not tried again in the same run' ($Script:Calls -eq 0)
+foreach ($c in @(
+        @{ N = 'time limit'; D = (New-Dism $null '' $true); M = 'after 3 minutes' }, @{ N = 'error code'; D = (New-Dism 1726 'Error: 1726'); M = '1726' }
+        @{ N = 'no usable output'; D = (New-Dism 0 'Deployment Image Servicing'); M = 'failed' }, @{ N = 'DISM does not start'; D = 'cannot start'; M = 'cannot start' })) {
+    $Script:Dism = $c.D; $s = Get-Sxs
+    Check "WinSxS: $($c.N) -> reason shown, no finding, no cache" ($Script:Calls -eq 1 -and $s.Fund.Count -eq 0 -and $s.Info.Count -eq 1 -and $s.Info[0].Label -match $c.M -and -not (Test-Path $sxsFile)) $s.Info.Label
+}
+$Script:Busy = 'kaputt'; $Script:Dism = New-Dism 0 $gut; $s = Get-Sxs; $Script:Busy = $false
+Check 'WinSxS: error in the servicing check does not stop the analysis' ($Script:Calls -eq 1 -and $s.Fund.Count -eq 1)
+Check 'WinSxS: valid analysis -> finding, no hint, stored with the format mark' ($s.Info.Count -eq 0 -and $s.Fund[0].Label -match '3[\.,]5' -and (Get-Content $sxsFile -Raw | ConvertFrom-Json).Format -eq 2) $s.Fund.Label
+$s = Get-Sxs; Check 'WinSxS: valid cache file is used' ($Script:Calls -eq 0 -and $s.Fund.Count -eq 1)
+$Deep = $true; $s = Get-Sxs; $Deep = $false; Check 'WinSxS: -Deep analyzes again' ($Script:Calls -eq 1)
+$Script:Dism = New-Dism 0 ($gut -replace ': Yes', ': No'); [ordered]@{ Format = 2; Zeit = (Get-Date).AddDays(-8).ToString('o'); Empfohlen = $true; BackupsBytes = 0 } | ConvertTo-Json | Out-File $sxsFile -Encoding utf8
+$s = Get-Sxs; Check 'WinSxS: cache older than 7 days -> new analysis; "No" -> no finding and no hint' ($Script:Calls -eq 1 -and $s.Fund.Count -eq 0 -and $s.Info.Count -eq 0)
+$Script:Dism = New-Dism 0 $gut; [ordered]@{ Zeit = (Get-Date).ToString('o'); Empfohlen = $false; BackupsBytes = 0 } | ConvertTo-Json | Out-File $sxsFile -Encoding utf8
+$s = Get-Sxs; Check 'WinSxS: cache file from before 1.17 is ignored' ($Script:Calls -eq 1 -and $s.Fund.Count -eq 1)
+Remove-Item $sxsFile
+
+# Shown in the app and in the report, but not selectable and without effect on the score
+$Script:Busy = $true
+$sxsRules = @($Script:Rules | Where-Object Id -like 'CLN-WINSXS*'); $alleRegeln = $Script:Rules; $Script:Rules = $sxsRules
+$Script:AreaNames = @{}
+function Get-HardwarePoints { @() }
+$f = @(Get-AllFindings $false $null)
+Check 'App: only the hint, not fixable, nothing preselected' ($f.Count -eq 1 -and $f[0].Id -eq 'CLN-WINSXS-INFO' -and -not $f[0].Fixbar -and @($f[0].Items | Where-Object Selected).Count -eq 0) (($f | ForEach-Object Id) -join ',')
+$Script:Log = New-Object System.Collections.Generic.List[string]
+function W([string]$Text, [string]$Color = 'Gray', [switch]$NoNewline) { $Script:Log.Add($Text) }
+$Script:Cache = @{}; $Rule = @('CLN-WINSXS'); $res = Invoke-Rules $true; $Rule = $null
+Check 'Command line: -Rule CLN-WINSXS shows the reason, nothing is applied' (@($res.Befunde).Count -eq 1 -and $res.Befunde[0].Risiko -eq 'Info' -and $res.Aktionen -eq 0 -and ($Script:Log -join "`n") -match 'not checked' -and ($Script:Log -join "`n") -match 'installing updates' -and ($Script:Log -join "`n") -notmatch 'nothing found') ($Script:Log -join ' | ')
+$sn = [pscustomobject]@{ Laufwerke = @(); Boot = [pscustomobject]@{ Mittel5 = $null }; Autostart = [pscustomobject]@{ Aktiv = 0; Verwaist = 0 }; Ereignisse = [pscustomobject]@{ FehlerSystem7T = 0; FehlerAnwendung7T = 0 }; Treiber = [pscustomobject]@{ Duplikate = 0; Geistergeraete = 0 }; Speicher = [pscustomobject]@{ PapierkorbBytes = 0 }; Sicherheit = [pscustomobject]@{ SecureBoot = $true; DefenderEchtzeit = $true; AusfuehrungsrichtlinieCU = 'RemoteSigned' } }
+$ohne = (Get-HealthScore $sn).Wert; $sn | Add-Member -NotePropertyName Befunde -NotePropertyValue @($res.Befunde) -Force
+Check 'Score: the hint costs no points' ((Get-HealthScore $sn).Wert -eq $ohne)
+$Script:Rules = $alleRegeln
+
+# 11) German texts
 Set-WtLanguage 'de' $root
 Check 'German: rule title and reminder translated' ((T 'Large browser caches') -eq 'Große Browser-Zwischenspeicher' -and (T 'The last check of this PC was {0} days ago. A new check shows what has changed since - it changes nothing.' 40) -match '40 Tage')
 Set-WtLanguage 'en'

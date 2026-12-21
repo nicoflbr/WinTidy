@@ -24,7 +24,7 @@ function MkSnap($label,$time,$free,$bootBase,$aktiv,$err){
   Speicher=[ordered]@{PapierkorbBytes=0;TempBytes=1000;CrashDumpsBytes=0}; Sicherheit=[ordered]@{SecureBoot=$false;DefenderEchtzeit=$true;AusfuehrungsrichtlinieCU='Unrestricted'}
   Hardware=[ordered]@{Laptop=$false;Sensorquelle=$null;CpuTempC=$null;Luefter=@();Gpu=[ordered]@{Name='NVIDIA GeForce RTX 4070 Ti';TempC=36;LuefterProzent=0;Gruende=1};Laufwerke=@([ordered]@{Name='Samsung <SSD>';Art='SSD';TempC=$null;Verschleiss=$null;Zustand='Healthy'});Drosselung30T=0;Thermalzonen=@();AkkuVerschleiss=$null;Punkte=@([ordered]@{Stufe='warn';Text='Test warning <fan>'})}
   Stabilitaet=[ordered]@{Warnsignale=@([ordered]@{Text='TPM-Fehler';Anzahl=30})}
-  Befunde=@([ordered]@{Regel='CLN-TEMP';Kategorie='Speicher';Titel='Temporaere Dateien';Risiko='Niedrig';Anzahl=2;Bytes=123456789;Objekte=@('C:\Temp (3 Dateien)','x <y>')},[ordered]@{Regel='EVT-HEALTH';Kategorie='Stabilitaet';Titel='Ereignisse';Risiko='Info';Anzahl=1;Bytes=0;Objekte=@('TPM-Fehler: 30x')})}
+  Befunde=@([ordered]@{Regel='CLN-TEMP';Kategorie='Speicher';Titel='Temporaere Dateien';Risiko='Niedrig';Anzahl=2;Bytes=123456789;Objekte=@('C:\Temp (3 Dateien)','x <y>')},[ordered]@{Regel='EVT-HEALTH';Kategorie='Stabilitaet';Titel='Ereignisse';Risiko='Info';Anzahl=1;Bytes=0;Objekte=@('TPM-Fehler: 30x')},[ordered]@{Regel='CLN-WINSXS-INFO';Kategorie='Speicher';Titel='Component store not checked';Risiko='Info';Anzahl=1;Bytes=0;Objekte=@('Skipped: Windows is installing updates')})}
  $s.Score = Get-HealthScore $s
  $s | ConvertTo-Json -Depth 7 | Out-File ("$Script:SnapDir/{0}_{1}.json" -f ([datetime]$time).ToString('yyyyMMdd-HHmmss'),$label) -Encoding utf8
  [pscustomobject]$s
@@ -43,6 +43,7 @@ function Check([string]$Name, [bool]$Cond) { if ($Cond) { Write-Host "OK     $Na
 $html = Get-Content $r -Raw -Encoding UTF8
 Check 'Report: hardware section present and HTML-escaped' ($html -match 'Hardware &amp; cooling' -and $html -match 'Test warning &lt;fan&gt;' -and $html -notmatch '<SSD>')
 Check 'Report: health score trend with one colored point per snapshot and fixed 0-100 scale' ($html -match 'Health score over time' -and ([regex]::Matches($html, "class='sdot (good|mid|bad)'")).Count -eq 2 -and ([regex]::Matches($html, "class='lim (good|mid)'")).Count -eq 2 -and $html -match ">100</text>")
+Check 'Report: a skipped component store analysis is listed with its reason' ($html -match 'CLN-WINSXS-INFO' -and $html -match 'Skipped: Windows is installing updates')
 Check 'Report: English by default' ($html -match "<html lang='en'>" -and $html -match 'Findings \(last scan\)')
 # German report
 Set-WtLanguage 'de' (Join-Path $PSScriptRoot '..')

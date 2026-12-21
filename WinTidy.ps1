@@ -1178,6 +1178,76 @@ function Test-RebootPending {
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 }
 
+# Processor time (ms) used so far by each running TiWorker.exe (installs Windows updates). Own function so that tests can
+# replace it. CIM instead of Get-Process: also works for protected processes.
+function Get-ServicingCpuTimes {
+    $r = @{}
+    foreach ($c in @(Get-CimInstance Win32_Process -Filter "Name='TiWorker.exe'" -Property ProcessId, CreationDate, KernelModeTime, UserModeTime -OperationTimeoutSec 10 -ErrorAction Stop)) {
+        $r['{0}|{1:o}' -f $c.ProcessId, $c.CreationDate] = ([double]$c.KernelModeTime + [double]$c.UserModeTime) / 10000
+    }
+    return $r
+}
+# Is Windows installing or cleaning up updates right now? TiWorker.exe often stays idle in memory for a while, so only processor
+# time used during a short sample counts. Never throws: if it cannot be measured, the answer is no.
+function Test-ServicingBusy([int]$SampleMs = 1000) {
+    try {
+        $a = Get-ServicingCpuTimes
+        if (-not $a -or -not $a.Count) { return $false }
+        Start-Sleep -Milliseconds $SampleMs
+        $b = Get-ServicingCpuTimes
+        $ms = 0; foreach ($k in $b.Keys) { $ms += [double]$b[$k] - [double]$a[$k] }
+        return ($ms -ge 0.05 * $SampleMs)
+    } catch { return $false }
+}
+
+# Ends a process started by WinTidy itself together with everything it started (dism.exe starts dismhost.exe).
+# $Proc must still be open: then its ID cannot be reused, and a child is only recognized if it is younger than its parent.
+function Stop-OwnProcessTree([System.Diagnostics.Process]$Proc) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) { try { $Proc.Kill($true); [void]$Proc.WaitForExit(2000) } catch { }; return }
+    $start = $null; try { $start = $Proc.StartTime } catch { return }
+    try { $Proc.Kill() } catch { }
+    try {
+        $alle = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate -OperationTimeoutSec 5 -ErrorAction Stop)
+        $eltern = @{ [int]$Proc.Id = $start }
+        do {
+            $neu = @($alle | Where-Object { $_.CreationDate -and -not $eltern.ContainsKey([int]$_.ProcessId) -and $eltern.ContainsKey([int]$_.ParentProcessId) -and $_.CreationDate.AddMilliseconds(1) -ge $eltern[[int]$_.ParentProcessId] })
+            foreach ($c in $neu) {
+                $eltern[[int]$c.ProcessId] = $c.CreationDate
+                try {
+                    $k = [System.Diagnostics.Process]::GetProcessById([int]$c.ProcessId)
+                    if ([math]::Abs(($k.StartTime - $c.CreationDate).TotalMilliseconds) -lt 10) { $k.Kill() }
+                } catch { }
+            }
+        } while ($neu.Count)
+    } catch { }
+}
+# Runs a console program with a time limit and returns its output. Both streams are read in the background (a full pipe would
+# block the program). The wait is split into short steps: if the check is cancelled (app: BeginStop, command line: Ctrl+C),
+# PowerShell gets control back and "finally" ends the program. Exe = full path.
+function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec) {
+    $p = New-Object System.Diagnostics.Process
+    $p.StartInfo = New-Object System.Diagnostics.ProcessStartInfo $Exe, $Argumente
+    $p.StartInfo.UseShellExecute = $false; $p.StartInfo.CreateNoWindow = $true
+    $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true
+    $fertig = $false
+    try {
+        [void]$p.Start()
+        $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+        $uhr = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not $p.WaitForExit(200)) {
+            if ($uhr.Elapsed.TotalSeconds -ge $TimeoutSec) { return [pscustomobject]@{ Zeitlimit = $true; ExitCode = $null; Ausgabe = ''; Fehlerausgabe = '' } }
+        }
+        $fertig = $true
+        # Not endlessly: a child that keeps running may hold the streams open
+        try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($o, $e), 5000) } catch { }
+        return [pscustomobject]@{ Zeitlimit = $false; ExitCode = $p.ExitCode
+            Ausgabe = $(if ("$($o.Status)" -eq 'RanToCompletion') { [string]$o.Result } else { '' }); Fehlerausgabe = $(if ("$($e.Status)" -eq 'RanToCompletion') { [string]$e.Result } else { '' }) }
+    } finally {
+        if (-not $fertig) { Stop-OwnProcessTree $p }
+        $p.Dispose()
+    }
+}
+
 # Device type: laptop (PCSystemType 2 or mobile chassis), battery present (excluding UPS), currently on battery, VM
 function Get-ChassisInfo {
     if ($Script:Cache.Chassis) { return $Script:Cache.Chassis }
@@ -2004,6 +2074,43 @@ function Invoke-CleanMgr([string[]]$Categories) {
     return $set.Count
 }
 
+function Get-DismPath { "$env:windir\System32\dism.exe" }
+# Does Windows recommend a cleanup of the component store? Returns @{ Empfohlen; BackupsBytes } or $null if it could not be
+# checked; the reason is then in $Script:Cache.NichtGeprueft['CLN-WINSXS'] (Grund: aktiv | zeit | fehler) for CLN-WINSXS-INFO.
+# The analysis takes minutes and heats up the CPU: only every 7 days (or with -Deep). Only a valid result is stored. Format 2 =
+# written since 1.17; older files are ignored, because they also stored failed analyses as "not recommended".
+function Get-WinSxSAnalysis([int]$TimeoutSec = 180) {
+    if ($Script:Cache.ContainsKey('WinSxS')) { return $Script:Cache.WinSxS }
+    if ($Script:Cache.NichtGeprueft -and $Script:Cache.NichtGeprueft['CLN-WINSXS']) { return $null }
+    $cacheFile = Join-Path $Script:DataDir 'winsxs-analyse.json'
+    if (-not $Deep -and (Test-Path -LiteralPath $cacheFile)) {
+        try {
+            $cw = Get-Content -LiteralPath $cacheFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ([int]$cw.Format -ge 2 -and [datetime]$cw.Zeit -gt (Get-Date).AddDays(-7)) { $Script:Cache.WinSxS = [pscustomobject]@{ Empfohlen = [bool]$cw.Empfohlen; BackupsBytes = [int64]$cw.BackupsBytes }; return $Script:Cache.WinSxS }
+        } catch { }
+    }
+    $grund = ''; $code = ''
+    $aktiv = $false; try { $aktiv = [bool](Test-ServicingBusy) } catch { }
+    # While Windows installs updates, DISM only waits for it
+    if ($aktiv) { $grund = 'aktiv' }
+    else {
+        $d = $null
+        try { $d = Invoke-ProcessLimited (Get-DismPath) '/Online /Cleanup-Image /AnalyzeComponentStore /English' $TimeoutSec } catch { $code = $_.Exception.Message }
+        if ($d -and $d.Zeitlimit) { $grund = 'zeit' }
+        elseif ($d -and $d.ExitCode -eq 0 -and [string]$d.Ausgabe -match 'Cleanup Recommended\s*:\s*(Yes|No)\b') {
+            $rec = ($Matches[1] -eq 'Yes'); $bk = 0
+            if ([string]$d.Ausgabe -match 'Backups and Disabled Features\s*:\s*([\d\.,]+)\s*(GB|MB|KB)') { $v = [double]($Matches[1] -replace ',', '.'); $bk = switch ($Matches[2]) { 'GB' { $v * 1GB } 'MB' { $v * 1MB } default { $v * 1KB } } }
+            $Script:Cache.WinSxS = [pscustomobject]@{ Empfohlen = $rec; BackupsBytes = [int64]$bk }
+            try { [ordered]@{ Format = 2; Zeit = (Get-Date).ToString('o'); Empfohlen = $rec; BackupsBytes = [int64]$bk } | ConvertTo-Json | Out-File -LiteralPath $cacheFile -Encoding utf8 } catch { }
+            return $Script:Cache.WinSxS
+        }
+        else { $grund = 'fehler'; if ($d) { $code = [string]$d.ExitCode } }
+    }
+    if (-not $Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft = @{} }
+    $Script:Cache.NichtGeprueft['CLN-WINSXS'] = [pscustomobject]@{ Grund = $grund; Code = $code; Minuten = [int][math]::Ceiling($TimeoutSec / 60) }
+    return $null
+}
+
 # =============================================================================
 #  Rules
 #  Each rule: Id, Kategorie, Titel, Warum, Risiko (Niedrig|Mittel|Hoch|Info), Wirkung,
@@ -2086,21 +2193,10 @@ $Script:Rules = @(
     [pscustomobject]@{ Id = 'CLN-WINSXS'; Kategorie = 'Speicher'; Titel = (T 'Clean up the Windows component store (WinSxS)'); Risiko = 'Niedrig'; Wirkung = 'Speicher'; Admin = $true; Standard = $true; Dauer = (T '5–30 minutes')
         Warum = (T 'Superseded components from updates stay in WinSxS. DISM removes them when Windows itself recommends a cleanup (without /ResetBase). Superseded components are removed immediately; the current update remains uninstallable. The analysis runs at most every 7 days (always with -Deep).')
         Detect = {
-            # The DISM analysis takes minutes and heats up the CPU: only every 7 days (or with -Deep), never with a pending restart
+            # Never with a pending restart. $null = could not be checked (shown by CLN-WINSXS-INFO)
             if (Test-RebootPending) { return }
-            $cacheFile = Join-Path $Script:DataDir 'winsxs-analyse.json'
-            if (-not $Script:Cache.ContainsKey('WinSxS') -and -not $Deep -and (Test-Path -LiteralPath $cacheFile)) {
-                try { $cw = Get-Content -LiteralPath $cacheFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ([datetime]$cw.Zeit -gt (Get-Date).AddDays(-7)) { $Script:Cache.WinSxS = [pscustomobject]@{ Empfohlen = [bool]$cw.Empfohlen; BackupsBytes = [int64]$cw.BackupsBytes } } } catch { }
-            }
-            if (-not $Script:Cache.ContainsKey('WinSxS')) {
-                $o = & dism.exe /Online /Cleanup-Image /AnalyzeComponentStore /English 2>$null
-                $rec = ($o | Where-Object { $_ -match 'Cleanup Recommended\s*:\s*(\w+)' } | Select-Object -First 1) -match 'Yes'
-                $bk = 0; $l = $o | Where-Object { $_ -match 'Backups and Disabled Features\s*:\s*([\d\.,]+)\s*(GB|MB|KB)' } | Select-Object -First 1
-                if ($l -and $l -match ':\s*([\d\.,]+)\s*(GB|MB|KB)') { $v = [double]($Matches[1] -replace ',', '.'); $bk = switch ($Matches[2]) { 'GB' { $v * 1GB } 'MB' { $v * 1MB } default { $v * 1KB } } }
-                $Script:Cache.WinSxS = [pscustomobject]@{ Empfohlen = [bool]$rec; BackupsBytes = [int64]$bk }
-                try { [ordered]@{ Zeit = (Get-Date).ToString('o'); Empfohlen = [bool]$rec; BackupsBytes = [int64]$bk } | ConvertTo-Json | Out-File -LiteralPath $cacheFile -Encoding utf8 } catch { }
-            }
-            $w = $Script:Cache.WinSxS
+            $w = Get-WinSxSAnalysis
+            if (-not $w) { return }
             # DISM often keeps reporting "recommended" even right after a cleanup - then do not suggest it again all the time
             $kuerzlich = $false
             foreach ($f in (Get-ChildItem $Script:RunsDir -Recurse -Filter 'actions.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-14) })) {
@@ -2108,7 +2204,23 @@ $Script:Rules = @(
             }
             if ($w.Empfohlen -and -not $kuerzlich) { New-Item2 ((T 'Component cleanup recommended (backups/disabled features: {0}; Windows decides how much of it is freed)') -f (Fmt-Bytes $w.BackupsBytes)) 0 $null $null 'component-cleanup' }
         }
-        Fix = { param($it) $null = & dism.exe /Online /Cleanup-Image /StartComponentCleanup /English 2>&1; if ($LASTEXITCODE -ne 0) { throw ((T 'Windows could not run the cleanup right now – try again later (DISM code {0})') -f $LASTEXITCODE) }; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
+        Fix = { param($it) $null = & (Get-DismPath) /Online /Cleanup-Image /StartComponentCleanup /English 2>&1; if ($LASTEXITCODE -ne 0) { throw ((T 'Windows could not run the cleanup right now – try again later (DISM code {0})') -f $LASTEXITCODE) }; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
+    }
+
+    # Directly after CLN-WINSXS: says why its analysis was skipped (info only, no fix, no effect on the score)
+    [pscustomobject]@{ Id = 'CLN-WINSXS-INFO'; Kategorie = 'Speicher'; Titel = (T 'Component store (WinSxS) could not be checked (only shown)'); Risiko = 'Info'; Wirkung = 'Speicher'; Admin = $true; Standard = $true
+        Warum = (T 'WinTidy asks Windows (DISM) whether a cleanup of the component store is worthwhile. While Windows is installing updates, DISM would only wait, so the analysis is skipped; if it takes too long, it is stopped. Nothing was changed, the next check tries again.')
+        Detect = {
+            $n = if ($Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft['CLN-WINSXS'] } else { $null }
+            if (-not $n) { return }
+            $txt = switch ($n.Grund) {
+                'aktiv' { (T 'Skipped: Windows is installing updates right now. Please check again when Windows is done.') }
+                'zeit' { (T 'Skipped: the analysis was not finished after {0} minutes and was stopped. Windows is probably busy, please check again later.' $n.Minuten) }
+                default { (T 'Skipped: the Windows analysis failed (DISM: {0}). Please check again later.' $n.Code) }
+            }
+            New-Item2 $txt 0 @{ Stufe = '' } $null 'component-store-skipped'
+        }
+        Fix = $null
     }
 
     [pscustomobject]@{ Id = 'CLN-DUMPS'; Kategorie = 'Speicher'; Titel = (T 'Crash dumps of programs'); Risiko = 'Niedrig'; Wirkung = 'Speicher'; Admin = $false; Standard = $true
@@ -3129,7 +3241,8 @@ function Get-WtRuleTitle([string]$Id) {
 
 function Get-SelectedRules([switch]$ForApply) {
     $r = $Script:Rules
-    if ($Rule) { $r = $r | Where-Object { $Rule -contains $_.Id } }
+    # -Rule CLN-WINSXS also says why the analysis was skipped
+    if ($Rule) { $ids = @($Rule); if ($ids -contains 'CLN-WINSXS') { $ids += 'CLN-WINSXS-INFO' }; $r = $r | Where-Object { $ids -contains $_.Id } }
     else { $r = $r | Where-Object { $_.Standard } }
     if ($ExcludeRule) { $r = $r | Where-Object { $ExcludeRule -notcontains $_.Id } }
     # Company PC: only safe cleanup rules and hints (as in the app)
@@ -3344,7 +3457,7 @@ function Invoke-Rules([bool]$Apply) {
         try { $items = @(& $r.Detect | Where-Object { $_ }) } catch { W (T '    Error during the check: {0}' ($_.Exception.Message)) 'Red'; continue }
         # Excluded points are neither shown nor confirmed nor fixed (also not with -Yes)
         $nEx = 0; if ($items.Count -and $exAll.Count) { $rid = $r.Id; $keep = @($items | Where-Object { -not (Test-WtExcluded $rid (Get-WtItemKey $_) $exAll -Stufe (Get-WtItemStufe $_)) }); $nEx = $items.Count - $keep.Count; $items = $keep }
-        if (-not $items.Count) { if ($nEx) { W ((T '    {0} excluded point(s) not shown (see -Mode Exclusions)') -f $nEx) 'DarkGray' } else { W (T '    ok - nothing found') 'Green' }; continue }
+        if (-not $items.Count) { if ($nEx) { W ((T '    {0} excluded point(s) not shown (see -Mode Exclusions)') -f $nEx) 'DarkGray' } elseif ($Script:Cache.NichtGeprueft -and $Script:Cache.NichtGeprueft[$r.Id]) { W (T '    not checked - reason see the next point') 'DarkYellow' } else { W (T '    ok - nothing found') 'Green' }; continue }
         $sum = ($items | Measure-Object Bytes -Sum).Sum
         $findings.Add([pscustomobject]@{ Regel = $r.Id; Kategorie = $r.Kategorie; Titel = $r.Titel; Risiko = $r.Risiko; Anzahl = $items.Count; Ausgeschlossen = $nEx; Schluessel = @($items | ForEach-Object { Get-WtItemKey $_ }); Bytes = [int64]$sum; Objekte = @($items | ForEach-Object { $_.Label }); Stufen = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary] -and $_.Data.Stufe) { [string]$_.Data.Stufe } else { '' } }); Bereiche = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary]) { [string]$_.Data.Bereich } else { '' } }); Wertungen = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary]) { [string]$_.Data.Wertung } else { '' } }) })
         W ((T '    {0} finding(s){1}') -f $items.Count, $(if ($sum) { (T ', approx. ') + (Fmt-Bytes $sum) } else { '' })) 'Yellow'
@@ -4085,6 +4198,7 @@ $Script:Friendly = @{
     'CLN-TEMP'            = @((T 'Remove temporary files'), (T 'Programs leave temporary files behind while working and forget them. Only what nobody has created or changed for days is deleted.'))
     'CLN-WINCLEAN'        = @((T 'Clean up Windows leftovers'), (T 'Leftovers of Windows updates, error reports and the update cache. Uses Windows'' own Disk Cleanup.'))
     'CLN-WINOLD'          = @((T 'Delete the previous Windows version'), (T 'After a major Windows update the old version stays behind as a backup – often 10 to 30 GB. Afterwards you can no longer go back to the old Windows version. The files for "Reset this PC" are kept.'))
+    'CLN-WINSXS-INFO'     = @((T 'Update storage not checked'), (T 'WinTidy could not ask Windows whether the storage of old updates can be cleaned up. Nothing was changed, the next check tries again.'))
     'CLN-WINSXS'          = @((T 'Shrink the update storage'), (T 'Windows keeps replaced parts of old updates. Windows itself recommends a cleanup here.'))
     'CLN-DUMPS'           = @((T 'Delete crash reports of programs'), (T 'After crashes, programs leave large diagnostic files behind that only developers need.'))
     'CLN-BROWSER'         = @((T 'Empty large browser caches'), (T 'Browsers store copies of web pages and rebuild them by themselves. Only these copies are deleted - you stay signed in, and history, passwords and bookmarks are kept. Websites load a little slower the first time afterwards. Please close the browser first.'))
@@ -5095,13 +5209,10 @@ function Get-GpRsopXml {
     foreach ($t in $tries) {
         Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
         try {
-            $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, ($t -f $out)
-            $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-            $p = [System.Diagnostics.Process]::Start($psi)
-            $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-            if (-not $p.WaitForExit(180000)) { try { $p.Kill() } catch { }; $msg = (T 'gpresult did not finish within 3 minutes.'); continue }
+            $r = Invoke-ProcessLimited $exe ($t -f $out) 180
+            if ($r.Zeitlimit) { $msg = (T 'gpresult did not finish within 3 minutes.'); continue }
             if (Test-Path -LiteralPath $out) { return [pscustomobject]@{ Xml = [IO.File]::ReadAllText($out); Fehler = $null } }
-            $msg = (T 'gpresult returned no data (exit code {0}): {1}' $p.ExitCode ((([string]$e.Result) + ' ' + ([string]$o.Result)).Trim()))
+            $msg = (T 'gpresult returned no data (exit code {0}): {1}' $r.ExitCode (($r.Fehlerausgabe + ' ' + $r.Ausgabe).Trim()))
         } catch { $msg = $_.Exception.Message }
     }
     return [pscustomobject]@{ Xml = $null; Fehler = $msg }

@@ -6,8 +6,13 @@
 - App: the navigation is sorted by task (Overview, Recommendations, Debloat, Policies, History, Exclusions), Settings and Help are at the bottom. On the overview the key figures are directly below the health score, and "Why not 100?" is part of the score card. The questions on the Help page unfold one by one. All functions are still there.
 - App: the window and the taskbar show the WinTidy icon instead of the PowerShell icon. All pages have the same width, and the content no longer moves when a scroll bar appears.
 - Report: same colors as the app, rating tags with a background, logo in the header, numbers and their headings aligned.
+- Fixed: the check could hang for many minutes at "storage space" while Windows was installing updates, because the analysis of the component store (`CLN-WINSXS`, DISM) waited for Windows without a time limit. The analysis is now skipped while Windows is installing updates (measured by the processor time of `TiWorker.exe`) and stopped after 3 minutes. "Cancel" takes effect during this step right away and also ends the DISM process WinTidy started, never any other one.
+- New: if this analysis was skipped, stopped or failed, the app ("Good to know"), the report and the command line say so and why (`CLN-WINSXS-INFO`, info only, no effect on the health score).
+- Fixed: a failed analysis was remembered for 7 days as "no cleanup recommended". Only valid results are stored now; result files of older versions are ignored, so the next check analyzes again.
+- DISM is started by its full path.
 - Fixed: small trend charts (app and report) cut off the lowest points when the lower limit was rounded to a whole number.
 - Fixed: missing space in front of the explanations in brackets on the German settings page.
+- Tests: `Test-Storage.ps1` covers the skipped, stopped, cancelled and failed analysis with own child processes instead of DISM.
 - Tests: new `Test-Design.ps1` checks contrast, type scale, radii and that app and report use the same colors. New `tools/New-Screenshots.ps1` renders the pages of the app with demo data (README, design review).
 - Repository: new README with screenshots, Code of Conduct.
 

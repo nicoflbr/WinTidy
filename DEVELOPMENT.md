@@ -54,7 +54,7 @@ WinTidy\
     Test-GuiApi.ps1      # interface engine <-> app with test rules
     Test-Update.ps1      # updater offline: checksums, package checks, install, rollback (built ZIPs, mocked network)
     Test-Debloat.ps1     # Debloat page: catalog, allow-list, detection per build, fix, app removal, contexts (registry and apps replaced)
-    Test-Storage.ps1     # browser caches, large-file overview, storage figures in before/after, check reminder (real temp folders)
+    Test-Storage.ps1     # browser caches, large-file overview, storage figures in before/after, check reminder, component store analysis (real temp folders and child processes)
     Test-Perf.ps1        # performance key figures: idle median, verdict with tolerance, start times after the optimization, history, report
     Test-Features.ps1    # SEC-HEALTH, SYS-STORAGESENSE, SYS-AI, profiles (export/import), shareable report
     Test-Rules.ps1       # rule review 1.10: unattended mode, quarantine, blue screen dumps, ghost devices, new checks, score
@@ -104,6 +104,10 @@ Show-Header
 ### Data source helpers
 
 `Get-BrowserCacheDirs` (cache folders per browser and profile from `$Script:BrowserCatalog`, sizes), `Get-PersonalFolders` / `Get-PersonalFileStats` (large and old files in Downloads/Desktop/Documents/Videos, no links, no cloud-only files, max. 50,000 files), `Get-CheckReminder` (last snapshot older than `CheckReminderDays`), `Get-InstalledApps` (Uninstall keys, without SystemComponent), `Get-StartupItems` (Run keys, startup folders, Store app StartupTasks incl. StartupApproved state and measured delay), `Get-BootEvents` / `Get-BootOffenders` (Diagnostics-Performance 100 and 101–109), `Get-DriverPackages` (pnputil, de/en), `Get-VolumeInfo` (volume + media/bus), `Get-RecycleBinOld` (Shell COM, deletion date), `Resolve-CommandTarget` (real target file from command lines, also behind rundll32/powershell/wscript), `Get-TargetState` (`ok` | `fehlt` | `LaufwerkFehlt` | `unbekannt`).
+
+`Invoke-ProcessLimited Exe Arguments TimeoutSec` runs a console program with a time limit (`Zeitlimit`, `ExitCode`, `Ausgabe`, `Fehlerausgabe`); used by the DISM analysis and gpresult. It waits in steps of 200 ms: the app cancels a check with `BeginStop`, which only takes effect between statements, a plain `& dism.exe` cannot be cancelled. On time limit or cancel, `Stop-OwnProcessTree` ends that process and its descendants (recognized by parent ID and start time), nothing else. `Test-ServicingBusy` (data source `Get-ServicingCpuTimes`) says whether Windows is installing updates right now: processor time of `TiWorker.exe` during one second, because the process often stays idle in memory.
+
+`Get-WinSxSAnalysis` (rule `CLN-WINSXS`) skips DISM while Windows is servicing and stops it after 3 minutes. `winsxs-analyse.json` = `{ Format, Zeit, Empfohlen, BackupsBytes }`, valid for 7 days; files without `Format` >= 2 (before 1.17) are ignored, because they also stored failed analyses.
 
 ### Graphical interface (WinTidy-App.ps1)
 
@@ -299,7 +303,8 @@ Every rule is a `[pscustomobject]` in `$Script:Rules`:
 **Item:** `[pscustomobject]@{ Label; Bytes; Data }`. `Label` is for humans, `Data` carries everything `Fix` needs. `Bytes` is an estimate that is summed up in the report as "freed (estimated)". The real effect is shown by the snapshot comparison.
 
 **Rules for `Detect`:**
-- changes nothing on the PC - the only exception are WinTidy's own cache files in the data folder (e.g. the WinSxS analysis)
+- changes nothing on the PC - the only exception are WinTidy's own cache files in the data folder (e.g. the WinSxS analysis, only valid results)
+- external programs that can take long or wait for Windows only via `Invoke-ProcessLimited` (time limit, Cancel works, ends only its own process tree). If a check had to be skipped, set `$Script:Cache.NichtGeprueft[<RuleId>]` and say why in an info rule directly after it (example: `CLN-WINSXS` / `CLN-WINSXS-INFO`)
 - no output except items (swallow return values of other commands with `| Out-Null` or `$null =`)
 - store expensive results in `$Script:Cache`
 - respect `-Deep` for slow checks
@@ -430,7 +435,7 @@ pwsh ./tests/Test-Hardware.ps1  # scenarios for cooling/fans/GPU/drives/battery,
 pwsh ./tests/Test-GuiApi.ps1    # app interface: findings, RP-FEHLT, OhneRP, cancel, battery, server/company PC, restore preview
 pwsh ./tests/Test-Update.ps1    # updater: checksums, package checks, zip-slip, install, rollback, journal repair (offline)
 pwsh ./tests/Test-Debloat.ps1   # Debloat page: catalog, detection per Windows build, fix, app removal, never-remove list, contexts
-pwsh ./tests/Test-Storage.ps1   # browser caches (only cache folders, browser open, links, unknown paths), large files, comparison, reminder
+pwsh ./tests/Test-Storage.ps1   # browser caches (only cache folders, browser open, links, unknown paths), large files, comparison, reminder, DISM analysis skipped/time limit/cancel
 pwsh ./tests/Test-Perf.ps1      # performance key figures: idle median/calm, verdict + tolerance, starts after the optimization, history, report (EN/DE)
 pwsh ./tests/Test-Features.ps1  # security health check, Storage Sense, AI inventory, profiles round trip and errors, anonymized report, PDF fallback
 pwsh ./tests/Test-Rules.ps1     # rule review 1.10: -Yes fails closed, quarantine, dumps kept, ghost devices by age, new checks, score
@@ -520,6 +525,7 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 
 ## 9. Known limits
 
+- `CLN-WINSXS` cannot tell what Windows is doing beyond `TiWorker.exe`: if DISM waits for something else, the 3-minute limit applies. The cleanup itself (`Fix`) and `Repair-WindowsImage`, `winget upgrade` and `Repair-Volume` in other rules have no time limit.
 - `cleanmgr /sagerun` may show a small progress window and run for a long time on some builds (timeout 60 minutes).
 - pnputil and winget parsing: German and English tested, other languages maybe not (Detect then simply returns nothing).
 - Boot slowdowns are matched to autostarts via the file name (heuristic).

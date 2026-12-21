@@ -91,7 +91,7 @@ foreach ($d in $data) { New-Item -ItemType Directory -Force -Path $d | Out-Null;
 $s = $sh.CreateShortcut($userLink); $s.TargetPath = $ps; $s.Arguments = "-File `"$app\WinTidy-App.ps1`""; $s.Save()
 $code = Invoke-Uninstall @()
 Check 'Uninstaller: exit code 0, entry removed' ($code -eq 0 -and -not (Test-Path -LiteralPath $key)) "exit $code"
-Check 'Only own settings and foreign files are left in the program folder' (((Get-Rel $app) -join '|') -eq 'foreign.docx|WinTidy.config.local.json') ((Get-Rel $app) -join '|')
+Check 'Only own settings and foreign files are left in the program folder' (((Get-Rel $app) -join '|') -eq 'foreign.docx|WinTidy.config.json|WinTidy.config.local.json') ((Get-Rel $app) -join '|')
 Check 'All shortcuts are removed' (-not @($links + $userLink | Where-Object { Test-Path -LiteralPath $_ }).Count)
 Check 'Data is kept by default' (-not @($data | Where-Object { -not (Test-Path -LiteralPath (Join-Path $_ 'keep.txt')) }).Count)
 Remove-Item -LiteralPath "$app\foreign.docx"
@@ -106,5 +106,10 @@ $code = Invoke-Uninstall @('/DELETEDATA')
 Check 'Uninstall with /DELETEDATA leaves nothing behind' ($code -eq 0 -and -not @(@($app, $key) + $data + $links | Where-Object { Test-Path -LiteralPath $_ }).Count) (@(@($app, $key) + $data + $links | Where-Object { Test-Path -LiteralPath $_ }) -join ', ')
 Check 'Folders behind links are not touched' (Test-Path -LiteralPath "$outside\important.txt")
 Remove-Item -LiteralPath $outside -Recurse -Force
+
+# 7) Fresh installation, uninstall without options: an unchanged configuration is not left behind
+$code = Invoke-Setup @()
+$code2 = Invoke-Uninstall @()
+Check 'Uninstall of an unchanged installation removes the program folder' ($code -eq 0 -and $code2 -eq 0 -and -not (Test-Path -LiteralPath $app)) "exit $code / $code2, left: $(if (Test-Path -LiteralPath $app) { (Get-Rel $app) -join ', ' })"
 
 if ($fail) { Write-Host "$fail test(s) failed" -ForegroundColor Red; if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 }; exit 1 } else { Write-Host 'All installer tests passed' -ForegroundColor Green }

@@ -59,7 +59,7 @@ en.AskData=Also delete the stored WinTidy data (checks, reports, exclusions, set
 de.AskData=Auch die gespeicherten WinTidy-Daten löschen (Prüfungen, Berichte, Ausschlüsse, Einstellungen und die Sicherungen zum Rückgängigmachen)?%n%nOptimierungen bleiben nach der Deinstallation wirksam. Ohne die Sicherungen kann WinTidy sie nicht mehr rückgängig machen.%n%nMit Nein bleiben die Daten erhalten, zum Beispiel für eine spätere Neuinstallation.
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 ; Same files as in the release ZIP (release.yml), plus the icon. The icon must not be added to the ZIP: the updater of
 ; older versions only accepts text files. tests\Test-Installer.ps1 compares both lists.
@@ -68,7 +68,7 @@ Source: "..\WinTidy.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\WinTidy-App.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\WinTidy.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\WinTidy App.cmd"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\WinTidy.config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
+Source: "..\WinTidy.config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\WinTidy.config.example.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\USAGE.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -89,6 +89,7 @@ Filename: "{#PowerShell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Wind
 [Code]
 const
   SetupVersion = '{#AppVersion}';
+  ShippedConfigHash = '{#GetSHA256OfFile(SourcePath + "..\WinTidy.config.json")}';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{301CFCAA-CFB7-4A84-8BBC-5C0FB569614F}_is1';
 
 var
@@ -149,6 +150,18 @@ begin
   end;
 end;
 
+{ WinTidy.config.local.json, and WinTidy.config.json if it was edited (the app opens it for editing in expert mode). }
+function IsOwnConfig(Path: String): Boolean;
+begin
+  Result := CompareText(ExtractFileName(Path), 'WinTidy.config.local.json') = 0;
+  if CompareText(ExtractFileName(Path), 'WinTidy.config.json') = 0 then
+    try
+      Result := CompareText(GetSHA256OfFile(Path), ShippedConfigHash) <> 0;
+    except
+      Result := True;
+    end;
+end;
+
 { Files the updater may have added after the installation (the shipped types of Test-WtUpdatePath in WinTidy.ps1). Anything else stays. }
 procedure RemoveProgramFiles();
 var
@@ -163,7 +176,7 @@ begin
         if Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0 then
         begin
           Ext := Lowercase(ExtractFileExt(Find.Name));
-          if CompareText(Find.Name, 'WinTidy.config.local.json') = 0 then
+          if IsOwnConfig(App + '\' + Find.Name) then
           begin
             { personal settings: part of the data }
             if DeleteData then

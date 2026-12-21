@@ -8,7 +8,7 @@ WinTidy consists of PowerShell scripts without dependencies. You can install it 
 
 **Install:** run `WinTidy-Setup-v….exe` from **Releases**. It needs administrator rights, installs to `C:\Program Files\WinTidy` (only administrators can change the scripts there) and creates Start menu entries for the app and the command line; a desktop shortcut is optional. German and English. The setup is not code-signed: SmartScreen may warn (**More info → Run anyway**). Run a newer setup over the old version to update by hand; your configuration, data and exclusions stay. If you used the ZIP before: the installed app uses the same data, you can delete the old folder.
 
-**Uninstall:** Settings → Apps → Installed apps → WinTidy. The uninstaller asks whether the stored data (checks, reports, exclusions, settings, undo backups) should be deleted too; the default is to keep it. **Uninstalling does not undo optimizations.** If you want to undo something, do it in WinTidy first (History). Folders that WinTidy set aside (`….WinTidy-removed-…`) stay where they are.
+**Uninstall:** Settings → Apps → Installed apps → WinTidy. The uninstaller asks whether the stored data (checks, reports, exclusions, settings, undo backups, your own configuration) should be deleted too; the default is to keep it. **Uninstalling does not undo optimizations.** If you want to undo something, do it in WinTidy first (History). Folders that WinTidy set aside (`….WinTidy-removed-…`) stay where they are.
 
 **Unattended (IT):**
 

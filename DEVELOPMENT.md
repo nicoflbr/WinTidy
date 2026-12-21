@@ -35,11 +35,13 @@ WinTidy\
   WinTidy.config.local.json      # optional personal settings for this PC (in .gitignore, never shipped)
   WinTidy.config.example.json    # all keys with default values (not loaded, generated from DefaultConfig)
   installer\             # setup program: WinTidy.iss (Inno Setup 6), Build-Installer.ps1, icon (section 3j)
+  tools\New-Screenshots.ps1      # renders the app pages with demo data (section 3k; not part of the release ZIP)
+  docs\images\           # logo and screenshots of the README, social preview (not part of the release ZIP)
   README.md              # GitHub start page
   USAGE.md               # user guide
   DEVELOPMENT.md         # this document
   CLAUDE.md              # short instructions for AI assistants (refers here)
-  CONTRIBUTING.md, SECURITY.md, CHANGELOG.md, THIRD-PARTY-NOTICES.md, LICENSE (MIT)
+  CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, CHANGELOG.md, THIRD-PARTY-NOTICES.md, LICENSE (MIT)
   .github\workflows\tests.yml    # automatic tests (Windows PowerShell 5.1 and PowerShell 7)
   .github\workflows\release.yml  # tag v* -> ZIP + .sha256 + GitHub release with the CHANGELOG section
   tests\
@@ -58,6 +60,7 @@ WinTidy\
     Test-Rules.ps1       # rule review 1.10: unattended mode, quarantine, blue screen dumps, ghost devices, new checks, score
     Test-Exclusions.ps1  # exclusions 1.12: storage, item keys, filtered findings, fix defense, score with exclusions, history/report, GUI API, CLI
     Test-Policies.ps1    # policy analysis 1.13: RSoP parser, duplicates/conflicts, times, slowdown patterns, Intune overlaps, report, GUI API, read-only
+    Test-Design.ps1      # design system 1.17: contrast, type scale, radii, same colors in app and report (section 3k)
     Probe-Hardware.ps1   # diagnosis on real PCs: which sensor sources deliver what (writes probe-hardware.json)
     Probe-Display.ps1    # diagnosis: refresh rates according to driver and EDID
   WinTidy-Daten\         # runtime data up to 1.2 (in .gitignore); since 1.3 see below
@@ -248,6 +251,33 @@ Inno Setup 6 script `installer\WinTidy.iss`, built by `installer\Build-Installer
 - **Uninstall:** closes only if the app is not running (`AppMutex`). Removes the program files including those added by self-updates (known text types in the root, `lang\`), the shortcuts and the desktop shortcut created by the app. Foreign files stay. If a release ever adds another subfolder, `RemoveProgramFiles` needs it too. Data, `WinTidy.config.local.json` and an edited `WinTidy.config.json` (hash differs from the shipped one) only on request (`/DELETEDATA` when unattended). It never undoes optimizations; the dialog says so.
 - **Test:** `tests\Test-Installer.ps1 -OnThisPC` (job "Installer" in `tests.yml`): install, start of engine and app, self-update with the real latest release, reinstall, both kinds of uninstall. It changes the PC, so only on test machines.
 
+### 3k. Design system (since 1.17)
+
+One set of design tokens for the app and the HTML reports. `tests\Test-Design.ps1` enforces the rules below.
+
+- **Colors:** the light values are the `SolidColorBrush` resources in the XAML, the dark values are in `$ThemeDark`, the high contrast mapping is in `Apply-Theme`. A new token needs all three. `Get-ReportCss` uses the same names and values. In code only `Set-Brush $el 'Foreground' 'Key'`, never a color value.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `Bg` / `CardBg` | `#F5F7FA` / `#FFFFFF` | `#0E131B` / `#171E29` | page / cards and navigation |
+| `Ink` / `Text` / `Muted` | `#111827` / `#35404F` / `#556172` | `#EEF2F8` / `#CBD4E1` / `#A3AFC0` | headings / body / secondary text |
+| `Accent` (`AccentDark` = hover) | `#2563EB` | `#7AA7FF` | main action, selection, chart lines |
+| `Link` / `InfoFg` on `InfoBg` | `#1D4ED8` on `#E3ECFD` | `#9DBEFF`, `#B9D0FF` on `#1B2C4F` | links / selected entry, hints |
+| `Low*` / `Mid*` / `High*` | green / yellow / red | the same, darkened | risk levels only |
+| `Good` / `Warn` / `Bad` | `#15803D` / `#B45309` / `#B91C1C` | `#4ADE80` / `#FBBF24` / `#F87171` | results only |
+
+- **Blue acts, green/yellow/red rate.** Never use a rating color for decoration, and never show a rating by color alone (there is always a word or an icon).
+- **Contrast (WCAG 2.2 AA):** text at least 4.5:1, borders of controls and graphics at least 3:1, in both themes.
+- **Type scale:** 12 (notes) / 14 (body) / 16 (card titles) / 20 (page parts, small figures) / 28 (page titles, key figures) / 40 (score). Icons: `Segoe Fluent Icons` with `Segoe MDL2 Assets` as fallback for Windows 10.
+- **Shape and space:** corner radius 4 (small boxes, bars), 8 (controls, badges, tiles), 12 (cards). Page margin 32, cards 12 apart, content at most 960 wide; header, list and action bar share the same edges.
+- **Components:** `Card`, `Badge`, `Primary`, `Secondary`, `LinkBtn`, `Nav`, `Choice`, `Faq`, `PageScroll`. One `Primary` button per page. Every control needs a visible keyboard focus.
+- **Logo:** drawn as vectors in the XAML (`Logo`), in `Get-LogoSvg` and in `docs\images\logo.svg`, identical to `installer\wintidy.ico`. Fixed colors in every theme.
+- **Screenshots:** `tools\New-Screenshots.ps1` loads the real app code with demo data and writes the images of the README. Run it after every visible change and look at the pages in both themes and both languages:
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools\New-Screenshots.ps1 -Page Home,Recs,History,Debloat,Policies
+```
+
 ## 4. Rule contract
 
 Every rule is a `[pscustomobject]` in `$Script:Rules`:
@@ -406,6 +436,7 @@ pwsh ./tests/Test-Features.ps1  # security health check, Storage Sense, AI inven
 pwsh ./tests/Test-Rules.ps1     # rule review 1.10: -Yes fails closed, quarantine, dumps kept, ghost devices by age, new checks, score
 pwsh ./tests/Test-Exclusions.ps1 # exclusions 1.12: storage, item keys, filtered findings, fix defense, score, history/report, GUI API, CLI
 pwsh ./tests/Test-Policies.ps1  # policy analysis 1.13: RSoP parser, duplicates/conflicts, times, slowdown patterns, Intune overlaps, report, read-only
+pwsh ./tests/Test-Design.ps1    # design system 1.17: contrast (WCAG AA), type scale, radii, tokens in every theme, app = report
 ```
 
 All of them also run on Linux/macOS with PowerShell 7. Functions are loaded via the AST so that Windows-specific startup code is not executed. `Test-Hardware.ps1` replaces the data sources (`Get-HwMonitorSensors`, `Get-NvidiaGpus`, `Get-ThermalZones`, `Get-DiskHealth`, `Get-CpuPerfSample` …) with functions returning synthetic values – so always build new hardware data sources as their own `Get-*` function.

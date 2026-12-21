@@ -1,135 +1,177 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="88" height="88" alt="WinTidy logo">
+
 # WinTidy
 
-**Evidence-based cleanup and tuning for Windows 10 and 11.** WinTidy measures your PC first, explains every suggestion in plain language, asks before it changes anything, and then shows you the before/after result.
+**PC care with proof for Windows 10 and 11.**<br>
+Measures first, explains every suggestion, asks before it changes anything, and shows you what it achieved.
 
-- Setup program or portable ZIP, no dependencies. It runs on the built-in Windows PowerShell 5.1.
-- Generic rules only. There are no hard-coded paths, user names or programs, so it works on any PC.
-- Everything is logged and backed up. Settings can be rolled back individually.
-- Includes a friendly desktop app for non-technical users and a scriptable command line for IT pros.
-- **Policy analysis for IT admins:** finds GPOs and Intune settings that act twice, conflict or slow down startup and sign-in on a company device - read-only.
-- **English and German.** It follows the Windows display language; you can switch in the app settings or with `-Language en|de`.
-- **Optional automatic updates** (off by default): official GitHub releases only, verified by checksum, with backup and automatic rollback.
+[![Latest release](https://img.shields.io/github/v/release/nicoflbr/WinTidy?color=2563EB&label=release)](https://github.com/nicoflbr/WinTidy/releases/latest)
+[![Tests](https://github.com/nicoflbr/WinTidy/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/nicoflbr/WinTidy/actions/workflows/tests.yml)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2563EB)](#requirements)
+[![PowerShell 5.1](https://img.shields.io/badge/PowerShell-5.1-2563EB)](#requirements)
+[![License: MIT](https://img.shields.io/github/license/nicoflbr/WinTidy?color=2563EB)](LICENSE)
 
-> Full user guide: [USAGE.md](USAGE.md). Developer guide: [DEVELOPMENT.md](DEVELOPMENT.md).
+[**Download**](https://github.com/nicoflbr/WinTidy/releases/latest) · [User guide](USAGE.md) · [Changelog](CHANGELOG.md) · [Developer guide](DEVELOPMENT.md)
 
-## Quick start
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+  <img src="docs/images/home-light.png" width="860" alt="WinTidy overview: health score 91 of 100, key figures and the before/after result">
+</picture>
 
-**Install (recommended):** download `WinTidy-Setup-v….exe` from the [latest release](https://github.com/nicoflbr/WinTidy/releases/latest), run it and start **WinTidy** from the Start menu. Then click **Check now** - this only measures; nothing is changed. The setup is not code-signed, so Windows SmartScreen may show a warning (**More info → Run anyway**); you can compare the file with the `.sha256` file of the release first. To remove WinTidy, use **Settings → Apps → Installed apps**.
+</div>
 
-**Portable:**
+## Why WinTidy
 
-1. Download the ZIP of the latest release (or **Code → Download ZIP**) and extract it anywhere, for example to a USB stick.
+- **Evidence instead of promises.** WinTidy measures start time, memory, drive activity and more before and after. The card *Did WinTidy help?* also tells you when nothing improved.
+- **You decide.** Checking changes nothing. Every suggestion comes with a plain-language explanation and a risk level, and only safe points are preselected.
+- **Undo built in.** Settings are recorded one by one before they change and can be put back individually. A restore point is created as well.
+- **No snake oil.** No registry "cleaners". WinTidy never turns off Defender, Windows Update, UAC or the firewall.
+- **For everyone and for IT pros.** A friendly app in English and German, light and dark, plus a scriptable command line and a read-only policy analysis for admins.
+
+## Get started
+
+1. Download `WinTidy-Setup-v….exe` from the [latest release](https://github.com/nicoflbr/WinTidy/releases/latest) and run it.
+2. Start **WinTidy** from the Start menu.
+3. Click **Check now**. This only measures; nothing is changed.
+
+> [!NOTE]
+> The setup is not code-signed, so Windows SmartScreen may show a warning (**More info → Run anyway**). You can compare the file with the `.sha256` file of the release first. To remove WinTidy, use **Settings → Apps → Installed apps**.
+
+<details>
+<summary><b>Portable version without installation</b></summary>
+
+1. Download the ZIP of the [latest release](https://github.com/nicoflbr/WinTidy/releases/latest).
 2. Windows marks downloaded files as "from the internet". To avoid security prompts, right-click the ZIP → **Properties** → tick **Unblock** *before* extracting. Alternatively, run this in PowerShell inside the extracted folder:
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
    ```
-3. Double-click **`WinTidy App.cmd`** and confirm the Windows admin prompt.
-4. Click **Check now**. This only measures; nothing is changed.
+3. Extract it anywhere, for example to a USB stick, double-click **`WinTidy App.cmd`** and confirm the Windows admin prompt.
 
-## What it does
+</details>
+
+## A look at the app
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/recs-dark.png"><img src="docs/images/recs-light.png" alt="Recommendations with risk levels and a selection"></picture>
+      <p align="center"><b>Recommendations</b><br>Explained in plain language, rated by risk</p>
+    </td>
+    <td width="50%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png"><img src="docs/images/history-light.png" alt="History with trend charts for the key figures"></picture>
+      <p align="center"><b>History</b><br>Trends, with every optimization marked</p>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/debloat-dark.png"><img src="docs/images/debloat-light.png" alt="Debloat page with ads, suggestions and preinstalled apps"></picture>
+      <p align="center"><b>Debloat</b><br>Ads, suggestions and preinstalled apps</p>
+    </td>
+    <td>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/policies-dark.png"><img src="docs/images/policies-light.png" alt="Policy analysis with conflicts and duplicates"></picture>
+      <p align="center"><b>Policies</b><br>GPO and Intune analysis for IT admins</p>
+    </td>
+  </tr>
+</table>
+
+<sub>The screenshots show made-up demo data.</sub>
+
+## What it checks
 
 | Area | Examples |
 |---|---|
-| **Storage** | Temp files by age, Windows Disk Cleanup handlers, `Windows.old` (only after 10 days), WinSxS cleanup, crash dumps, old recycle-bin items, unused driver packages, hibernation file size on desktops, large browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox - cache folders only, never cookies or sign-ins), an overview of large and old files in your personal folders (shown only, never deleted) |
-| **Startup** | Broken autostart entries, orphaned startup state, active autostarts ranked by their *measured* boot delay (Event 100/101) |
-| **Tasks & services** | Scheduled tasks and services pointing to missing files, harmful patterns in home-made "maintenance" scripts |
-| **Apps** | Side-by-side duplicate versions, preinstalled Store bloatware, outdated programs (via winget) |
-| **Debloat** (own page) | Ads and suggestions in Windows, tracking and personalisation, taskbar and Start clutter, advertising / Microsoft / PC-maker Store apps - per user, undoable settings, nothing machine-wide |
+| **Storage** | Temp files by age, Windows Disk Cleanup, `Windows.old` (only after 10 days), WinSxS cleanup, crash dumps, old recycle-bin items, unused driver packages, hibernation file size on desktops, large browser caches (cache folders only, never cookies or sign-ins), an overview of large and old personal files (shown only, never deleted) |
+| **Startup** | Broken and orphaned startup entries, active startup programs ranked by their *measured* boot delay |
+| **Tasks and services** | Scheduled tasks and services pointing to missing files, harmful patterns in home-made "maintenance" scripts |
+| **Apps** | Side-by-side duplicate versions, outdated programs (via winget) |
+| **Debloat** (own page) | Ads and suggestions in Windows, tracking and personalisation, taskbar and Start clutter, advertising, Microsoft and PC-maker Store apps. Per user, settings can be undone, nothing machine-wide |
 | **System** | Ghost devices, restore-point storage, SSD TRIM, stuck maintenance, DISM/SFC health, Game Bar background recording |
-| **Hardware & cooling** | CPU/GPU temperatures, fan behavior, thermal/firmware throttling, drive health and wear (SMART), WHEA and memory errors, battery wear, refresh rate, single-channel RAM, XMP/EXPO, monitor plugged into the motherboard, PCIe link width, power plan limits, Intel 13th/14th gen microcode |
-| **Security & stability** | Windows support status and update age, Secure Boot, antivirus and firewall (including third-party), UAC, BIOS age, risky "tweaks" (pagefile off, SysMain off, Defender disabled by policy), event log warnings |
+| **Hardware and cooling** | CPU/GPU temperatures, fan behavior, throttling, drive health and wear (SMART), WHEA and memory errors, battery wear, refresh rate, single-channel RAM, XMP/EXPO, PCIe link width, power plan limits, Intel 13th/14th gen microcode |
+| **Security and stability** | Windows support status and update age, Secure Boot, antivirus and firewall (including third-party), UAC, BIOS age, risky "tweaks" (pagefile off, SysMain off, Defender disabled by policy), event log warnings |
 
-A built-in **cooling test** loads the CPU for about a minute. It checks whether performance drops because of heat, whether the CPU reaches its TjMax, and whether the fans react. It stops on its own on overheating, heavy throttling, or when a laptop is unplugged.
+A built-in **cooling test** loads the CPU for about a minute and checks whether performance drops because of heat, whether the CPU reaches its limit and whether the fans react. It stops on its own on overheating, heavy throttling, or when a laptop is unplugged.
 
-**Policy analysis (for IT admins).** On company devices (or in expert mode) the app has a page *Policies*; on the command line it is `-Mode Policies`. It reads the applied Group Policy (`gpresult`), the Group Policy operational log and the Intune/MDM PolicyManager of the device and reports:
+**Exclusions:** if a finding is how you want it, exclude it. WinTidy then stops showing it, never changes it and does not count it in the health score. You can include it again at any time.
 
-- **Duplicates** - the same setting with the same value in several GPOs, GPOs linked more than once in the device's path, and GPOs that have no effect of their own because every setting is already set by a GPO with higher precedence;
-- **Conflicts** - different values for the same setting (who wins with which value, who loses), GPO vs. Intune for the same policy (with/without `MDMWinsOverGP`), Windows Update, Defender and Windows Hello configured from both sides;
-- **Slow startup, sign-in and processing** - computer policy at startup, user policy at sign-in and background refresh (median of the last 30 days), the slowest client-side extensions and the GPOs that use them;
-- **Slowdown patterns** - "Always wait for the network", synchronous startup/logon scripts, unlimited script wait time, Folder Redirection / Software Installation (forced synchronous processing), drive maps, loopback in merge mode, very short refresh intervals, "process even if unchanged", many GPOs or WMI filters, slow link.
+<details>
+<summary><b>Policy analysis for IT admins (GPO and Intune)</b></summary>
 
-In the app the tiles filter the findings by kind. It writes its own report (`WinTidy-Richtlinien.html`) plus a CSV for scripts and Excel (`WinTidy-Richtlinien.csv`, separator `;`, one row per finding with stable keys and GPO GUIDs) and never changes a policy - the cleanup happens in the GPO or in Intune. Intune-side duplicates between profiles are only visible in the Intune admin center.
+On company devices (or in expert mode) the app has the page *Policies*; on the command line it is `-Mode Policies`. It reads the applied Group Policy (`gpresult`), the Group Policy operational log and the Intune/MDM PolicyManager of the device and reports:
 
-**Exclusions.** If a finding is how you want it (a startup program, a firewall profile, a Defender exclusion), exclude it: WinTidy stops showing it, never changes it and does not count it in the health score. You can include it again at any time (app: page "Exclusions"; command line: `-Mode Exclusions`).
+- **Duplicates:** the same setting with the same value in several GPOs, GPOs linked more than once in the device's path, and GPOs without an effect of their own.
+- **Conflicts:** different values for the same setting (who wins with which value, who loses), GPO against Intune for the same policy (with and without `MDMWinsOverGP`), Windows Update, Defender and Windows Hello configured from both sides.
+- **Slow startup, sign-in and processing:** computer policy at startup, user policy at sign-in and background refresh (median of the last 30 days), the slowest client-side extensions and the GPOs that use them.
+- **Slowdown patterns:** "Always wait for the network", synchronous scripts, unlimited script wait time, Folder Redirection and Software Installation, drive maps, loopback in merge mode, very short refresh intervals, "process even if unchanged", many GPOs or WMI filters, slow link.
 
-### What WinTidy deliberately does *not* do
+It writes a report (`WinTidy-Richtlinien.html`) and a CSV for scripts and Excel (`WinTidy-Richtlinien.csv`) and never changes a policy: the cleanup happens in the GPO or in Intune. Duplicates between Intune profiles are only visible in the Intune admin center.
 
-- No registry "cleaners" and no tweaks without measurable benefit. The optional **Debloat** page is the one exception: it only changes settings that Windows itself offers (per user, undoable), and only ads and suggestions are ticked.
-- It never turns off Defender, Windows Update, UAC or the firewall.
-- It never changes fan curves or BIOS settings. Windows has no safe, vendor-neutral way to do this, so WinTidy only measures the effect.
-- It never force-removes drivers, and it never deletes anything in Documents, Pictures, Downloads or the Desktop (the large-file overview only reads).
-- Nothing on a currently disconnected drive is treated as "orphaned".
+</details>
 
-## Safety model
+## Safety
 
-- **Risk levels.** Every rule is rated *Low*, *Medium*, *High* or *Info*. The app preselects only safe items. On the command line, `-Yes` applies *Low* only, and `-IncludeMedium` adds *Medium*. *High* always asks for each item.
+| Risk level | In the app | Unattended on the command line |
+|---|---|---|
+| **Safe** | preselected where it makes sense | applied with `-Yes` |
+| **Check briefly** | you decide | only with `-IncludeMedium`, and only reversible points |
+| **Experts only** | you decide for each entry | never |
+
 - **Restore point** before changes. If System Protection is off on the system drive, WinTidy turns it on and tells you so.
-- **Per-value undo.** Every registry value, service start type, scheduled task and power setting is recorded before it changes. **Restore** puts back exactly those values and skips any value that someone else has changed since.
-- **Safe deletion.** Deletion never follows junctions, symlinks or OneDrive placeholders. System roots are protected, and file age uses both the modified *and* created time.
-- **Protected data folder.** Runtime data lives in `%ProgramData%\WinTidy\<PC>` with an admin-only ACL, so unprivileged programs cannot tamper with the backups that Restore applies with admin rights.
-- **Updates are opt-in and verified.** If you switch them on, WinTidy installs only official releases of its GitHub repository, over HTTPS, after a SHA-256 and package check, keeps a copy of the old files and rolls back on errors. Releases are not code-signed (see [SECURITY.md](SECURITY.md)).
-- **Context-aware.** On Windows Server, WinTidy only checks and never changes anything. On domain-, Entra-, Intune- or ConfigMgr-managed devices, it offers only safe cleanup and information.
+- **Undo per value.** Registry values, service start types, scheduled tasks and power settings are recorded before they change. *Restore* puts back exactly those values and skips any value that was changed since.
+- **Careful deletion.** WinTidy never follows junctions, symlinks or OneDrive placeholders, protects system folders and never deletes anything in Documents, Pictures, Downloads or on the Desktop. Deleted files cannot be brought back.
+- **Protected data folder.** Reports and backups are stored in `%ProgramData%\WinTidy\<PC>`, where only administrators can write.
+- **Verified updates, off by default.** Official GitHub releases only, over HTTPS, with checksum and package check, backup and automatic rollback. Releases are not code-signed, see [SECURITY.md](SECURITY.md).
+- **Knows where it runs.** On Windows Server it only checks. On managed devices (domain, Entra, Intune, ConfigMgr) it offers only safe cleanup and information.
+- **Hands off hardware.** It measures cooling but never changes fan curves or BIOS settings, and it never force-removes drivers.
 
 ## Command line
 
 ```powershell
-.\WinTidy.ps1 -Mode Scan -OpenReport          # measure + HTML report, changes nothing
-.\WinTidy.ps1 -Mode Preview                   # show what Apply would do
-.\WinTidy.ps1 -Mode Apply                     # interactive, asks per rule/item
-.\WinTidy.ps1 -Mode Apply -Yes                # unattended: low-risk rules only
-.\WinTidy.ps1 -Mode Apply -Rule STA-HEAVY,DBL-APPS-MS
-.\WinTidy.ps1 -Mode Restore -RunId 20261021-183100
-.\WinTidy.ps1 -Mode Hardware -CoolingTest     # cooling test under load
-.\WinTidy.ps1 -Mode Rules                     # list all rules with risk level
-.\WinTidy.ps1 -Mode Exclusions                # list the points you excluded
-.\WinTidy.ps1 -Mode Policies -OpenReport      # GPO/Intune analysis for IT admins (changes nothing)
-.\WinTidy.ps1 -Mode Update                    # check for a new version and install it
-.\WinTidy.ps1 -Mode Scan -Language de         # German output and report
-.\WinTidy.ps1 -Mode Rules -SavePreset mine.json   # save the rule selection as a profile
-.\WinTidy.ps1 -Mode Apply -Preset mine.json       # use a profile (or the built-in Safe / Standard)
-.\WinTidy.ps1 -Mode Report -Share -Pdf         # report without PC name, user name and paths (+ PDF)
+.\WinTidy.ps1 -Mode Scan -OpenReport      # measure and open the HTML report, changes nothing
+.\WinTidy.ps1 -Mode Preview               # show what Apply would do
+.\WinTidy.ps1 -Mode Apply                 # interactive, asks per rule and item
+.\WinTidy.ps1 -Mode Apply -Yes            # unattended, low-risk rules only
+.\WinTidy.ps1 -Mode Restore               # undo a run
 ```
 
-`WinTidy.cmd` asks for admin rights and passes any parameters through.
+`WinTidy.cmd` asks for admin rights and passes all parameters through. Each run writes a transcript, an action log, before/after snapshots and an HTML report.
 
-Each run writes a console transcript, a JSON-lines action log, before/after snapshots and an HTML report with a "Did WinTidy help?" verdict, a trend for eight performance key figures and a boot-time history. To adapt WinTidy to a device, put only the keys you want to change into `WinTidy.config.local.json` (personal, git-ignored, never overwritten by an update). All keys and their defaults are listed in `WinTidy.config.example.json`.
+<details>
+<summary><b>More commands</b></summary>
+
+```powershell
+.\WinTidy.ps1 -Mode Apply -Rule STA-HEAVY,DBL-APPS-MS   # only these rules
+.\WinTidy.ps1 -Mode Restore -RunId 20261021-183100      # undo a certain run
+.\WinTidy.ps1 -Mode Rules                               # list all rules with risk level
+.\WinTidy.ps1 -Mode Rules -SavePreset mine.json         # save the rule selection as a profile
+.\WinTidy.ps1 -Mode Apply -Preset mine.json             # use a profile (or the built-in Safe / Standard)
+.\WinTidy.ps1 -Mode Exclusions                          # list the points you excluded
+.\WinTidy.ps1 -Mode Hardware -CoolingTest               # cooling test under load
+.\WinTidy.ps1 -Mode Policies -OpenReport                # GPO/Intune analysis, changes nothing
+.\WinTidy.ps1 -Mode Report -Share -Pdf                  # report without PC name, user name and paths, plus PDF
+.\WinTidy.ps1 -Mode Update                              # check for a new version and install it
+.\WinTidy.ps1 -Mode Scan -Language de                   # German output and report
+```
+
+</details>
+
+To adapt WinTidy to a device, put only the keys you want to change into `WinTidy.config.local.json`. All keys and their defaults are listed in [`WinTidy.config.example.json`](WinTidy.config.example.json), details are in the [user guide](USAGE.md).
 
 ## Requirements
 
 - Windows 10 (2004 or later) or Windows 11
-- Windows PowerShell 5.1 (built in)
+- Windows PowerShell 5.1 (built in), no other dependencies
 - Admin rights for applying changes and for a complete scan
 
 Optional: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (0.9.5 or later) or HWiNFO running in the background provides CPU temperature and all fan speeds. NVIDIA GPUs are read via `nvidia-smi`.
 
-## Development
+## Contributing
 
-The engine and CLI are in `WinTidy.ps1`. The WPF app is in `WinTidy-App.ps1`; it loads the engine into a background runspace. Texts are written in English in the code and translated via `lang/de.psd1`. The tests use mocked Windows functions, so they also run on Linux/macOS with PowerShell 7:
-
-```powershell
-pwsh ./tests/Test-Parse.ps1
-pwsh ./tests/Test-Report.ps1
-pwsh ./tests/Test-Hardware.ps1
-pwsh ./tests/Test-GuiApi.ps1
-pwsh ./tests/Test-Update.ps1
-pwsh ./tests/Test-Debloat.ps1
-pwsh ./tests/Test-Storage.ps1
-pwsh ./tests/Test-Perf.ps1
-pwsh ./tests/Test-Features.ps1
-pwsh ./tests/Test-Rules.ps1
-pwsh ./tests/Test-Exclusions.ps1
-pwsh ./tests/Test-Policies.ps1
-pwsh ./tests/Test-LoadOrder.ps1
-pwsh ./tests/Test-Installer.ps1  # only with -OnThisPC on a test machine: really installs and removes WinTidy
-pwsh ./tests/Test-Analyzer.ps1   # needs: Install-Module PSScriptAnalyzer -Scope CurrentUser
-```
-
-GitHub Actions runs them on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request. Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and the rule contract in [DEVELOPMENT.md](DEVELOPMENT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
-
-## Disclaimer
-
-WinTidy changes system settings and deletes files. It creates a restore point and backups first, but use it at your own risk. See the [license](LICENSE) for details.
+Bug reports, rule ideas and pull requests are welcome in English or German. Start with [CONTRIBUTING.md](CONTRIBUTING.md); the architecture, the rule contract, the design system and the tests are described in [DEVELOPMENT.md](DEVELOPMENT.md). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) and report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
 [MIT](LICENSE). The selection on the Debloat page was compiled with the help of [Win11Debloat](https://github.com/raphire/win11debloat) (MIT), see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+WinTidy changes system settings and deletes files. It creates a restore point and backups first, but you use it at your own risk.

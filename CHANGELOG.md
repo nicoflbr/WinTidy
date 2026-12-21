@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0 – 2026-12-21
+**New design: one color scheme for app, report and icon**
+- App: new look with one blue accent color, a single type scale, even spacing and matching cards, buttons, badges and progress bars. Green, yellow and red are only used for ratings. The contrast of all texts meets WCAG 2.2 AA in the light and in the dark theme; the Windows contrast themes are still followed.
+- App: the navigation is sorted by task (Overview, Recommendations, Debloat, Policies, History, Exclusions), Settings and Help are at the bottom. On the overview the key figures are directly below the health score, and "Why not 100?" is part of the score card. The questions on the Help page unfold one by one. All functions are still there.
+- App: the window and the taskbar show the WinTidy icon instead of the PowerShell icon. All pages have the same width, and the content no longer moves when a scroll bar appears.
+- Report: same colors as the app, rating tags with a background, logo in the header, numbers and their headings aligned.
+- Fixed: small trend charts (app and report) cut off the lowest points when the lower limit was rounded to a whole number.
+- Fixed: missing space in front of the explanations in brackets on the German settings page.
+- Tests: new `Test-Design.ps1` checks contrast, type scale, radii and that app and report use the same colors. New `tools/New-Screenshots.ps1` renders the pages of the app with demo data (README, design review).
+- Repository: new README with screenshots, Code of Conduct.
+
 ## 1.16.0 – 2026-12-21
 **Setup program and uninstaller**
 - New: `WinTidy-Setup-v1.16.0.exe` installs WinTidy for all users to `C:\Program Files\WinTidy`, where only administrators can change the scripts, with Start menu entries for the app and the command line and an optional desktop shortcut. German and English, also unattended (`/VERYSILENT`). The portable ZIP stays available.

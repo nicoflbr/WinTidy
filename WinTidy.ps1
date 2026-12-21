@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.16.0'
+$Script:Version = '1.17.0'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -3670,8 +3670,8 @@ function New-PerfSpark($Def, $Points, $Boots, $Runs) {
     $W = 320; $H = 96; $pl = 44; $pr = 8; $pt = 8; $pb = 8
     $t0 = $pts[0].T; $t1 = $pts[-1].T; if ($t1 -eq $t0) { $t1 = $t0 + 1 }
     $lo = ($pts | Measure-Object V -Minimum).Minimum; $hi = ($pts | Measure-Object V -Maximum).Maximum
-    if ($hi -eq $lo) { $lo = [math]::Max(0, $lo - 1); $hi = $hi + 1 }
-    $pad = ($hi - $lo) * 0.1; $hi = $hi + $pad; $lo = [math]::Max(0, $lo - $pad)
+    if ($hi -eq $lo) { $lo = [math]::Max([double]0, $lo - 1); $hi = $hi + 1 }
+    $pad = ($hi - $lo) * 0.1; $hi = $hi + $pad; $lo = [math]::Max([double]0, $lo - $pad)
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $sx = { param($t) $pl + ($W - $pl - $pr) * (($t - $t0) / ($t1 - $t0)) }
     $sy = { param($v) $pt + ($H - $pt - $pb) * (1 - ($v - $lo) / ($hi - $lo)) }
@@ -3726,33 +3726,34 @@ function New-BarRows($rows, [string]$labelProp, [string]$valueProp, [scriptblock
 function Get-SnapshotLabelText([string]$Label) { switch ($Label) { 'vorher' { return (T 'Before').ToLower() } 'nachher' { return (T 'After').ToLower() } 'scan' { return (T 'scan') } }; return $Label }
 function Get-StatusText([string]$Status) { switch ($Status) { 'OK' { return 'OK' } 'Fehler' { return (T 'Error') } 'Uebersprungen' { return (T 'Skipped') } 'Abgebrochen' { return (T 'Cancelled') } }; return $Status }
 
-# Style sheet of the HTML reports (main report and policy analysis)
+# Logo (same drawing as in the app and installer\wintidy.ico) for the header of the reports
+function Get-LogoSvg { "<svg class='logo' viewBox='0 0 100 100' aria-hidden='true'><rect width='100' height='100' rx='23' fill='#2563EB'/><path d='M24 56 43 74 77 36' fill='none' stroke='#FFFFFF' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/><path d='M29 14 32 23 41 26 32 29 29 38 26 29 17 26 26 23Z' fill='#BFDBFE'/></svg>" }
+# Style sheet of the HTML reports (main report and policy analysis). Same design tokens as the app (tests\Test-Design.ps1 compares them).
 function Get-ReportCss {
     @'
-:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--acc:#58a6ff;--good:#3fb950;--mid:#d29922;--bad:#f85149;--main:#a371f7}
-li.bad{color:var(--bad)}li.mid{color:var(--mid)}li.good{color:var(--good)}li.muted{color:var(--muted)}
-@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#f6f8fa;--panel:#ffffff;--line:#d0d7de;--text:#1f2328;--muted:#59636e;--acc:#0969da;--good:#1a7f37;--mid:#9a6700;--bad:#cf222e;--main:#8250df}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
-.wrap{max-width:1100px;margin:0 auto;padding:24px 16px 60px}h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
-.muted{color:var(--muted)}.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
-.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.kpi{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}.kl{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-.score{display:flex;align-items:center;gap:20px}.ring{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;font-size:34px;font-weight:700;border:8px solid var(--line)}
-.ring.good{border-color:var(--good)}.ring.mid{border-color:var(--mid)}.ring.bad{border-color:var(--bad)}
-table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
-td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.besser{color:var(--good)}.schlechter{color:var(--bad)}
-.tag{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11.5px;border:1px solid var(--line)}.Niedrig{color:var(--good)}.Mittel{color:var(--mid)}.Hoch{color:var(--bad)}.Info{color:var(--acc)}
-.OK{color:var(--good)}.Fehler{color:var(--bad)}.Uebersprungen{color:var(--muted)}
-.chart{width:100%;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
-.chart .grid{stroke:var(--line);stroke-width:1}.chart .ax{fill:var(--muted);font-size:11px}.chart .total{fill:none;stroke:var(--acc);stroke-width:2}.chart .main{fill:none;stroke:var(--main);stroke-width:1.5;stroke-dasharray:4 3}
-.chart .dot{fill:var(--acc)}.chart .sdot{stroke:var(--panel);stroke-width:1.5}.chart .sdot.good{fill:var(--good)}.chart .sdot.mid{fill:var(--mid)}.chart .sdot.bad{fill:var(--bad)}.chart .lim{stroke-width:1;stroke-dasharray:2 4}.chart .lim.good{stroke:var(--good)}.chart .lim.mid{stroke:var(--mid)}.chart .run{stroke:var(--good);stroke-width:1.5;stroke-dasharray:6 4}.chart .runlbl{fill:var(--good);font-size:11px}
-.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.pc .pv{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}.pc .pd{font-size:13px;margin:2px 0 8px}.pc .kl[title]{cursor:help}
-.verdict{font-size:16px;font-weight:600;margin:6px 0}.verdict.gemischt{color:var(--mid)}.sparkx{display:flex;justify-content:space-between;font-size:11px}.chart.spark{border:0;background:transparent}
-.legend{margin-top:6px;color:var(--muted);font-size:12px}.lg{display:inline-block;width:18px;height:3px;margin:0 6px 3px 14px;vertical-align:middle}.lg.total{background:var(--acc)}.lg.main{background:var(--main)}.lg.run{background:var(--good)}.lg.lim{background:repeating-linear-gradient(90deg,var(--mid) 0 3px,transparent 3px 6px)}
-.bar{display:grid;grid-template-columns:minmax(120px,240px) 1fr 90px;gap:10px;align-items:center;margin:5px 0}.bt{background:var(--line);height:10px;border-radius:5px;overflow:hidden}.bf{display:block;height:100%;background:var(--acc)}.bv{text-align:right;font-variant-numeric:tabular-nums}.bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-details{margin:6px 0}summary{cursor:pointer}ul.items{margin:6px 0 0 18px;padding:0}
+:root{color-scheme:light dark;--Bg:#F5F7FA;--CardBg:#FFFFFF;--Track:#DFE5EC;--Line:#DDE3EB;--Ink:#111827;--Text:#35404F;--Muted:#556172;--Accent:#2563EB;--InfoBg:#E3ECFD;--InfoFg:#1D4ED8;--Good:#15803D;--Warn:#B45309;--Bad:#B91C1C;--LowBg:#DCFCE7;--LowFg:#166534;--MidBg:#FEF3C7;--MidFg:#92400E;--HighBg:#FEE2E2;--HighFg:#991B1B}
+@media (prefers-color-scheme: dark){:root{--Bg:#0E131B;--CardBg:#171E29;--Track:#2A3443;--Line:#2A3443;--Ink:#EEF2F8;--Text:#CBD4E1;--Muted:#A3AFC0;--Accent:#7AA7FF;--InfoBg:#1B2C4F;--InfoFg:#B9D0FF;--Good:#4ADE80;--Warn:#FBBF24;--Bad:#F87171;--LowBg:#0F3320;--LowFg:#86EFAC;--MidBg:#3A2A08;--MidFg:#FCD34D;--HighBg:#451616;--HighFg:#FCA5A5}}
+*{box-sizing:border-box}body{margin:0;background:var(--Bg);color:var(--Text);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:32px 20px 64px}h1{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:28px;font-weight:600;line-height:1.25;color:var(--Ink);margin:0 0 8px}.logo{width:36px;height:36px;margin-right:6px}h2{font-size:20px;font-weight:600;color:var(--Ink);margin:36px 0 12px}
+li.bad{color:var(--Bad)}li.mid{color:var(--Warn)}li.good{color:var(--Good)}li.muted,.muted{color:var(--Muted)}.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.card{background:var(--CardBg);border:1px solid var(--Line);border-radius:12px;padding:16px 20px}
+.kpi{font-size:28px;font-weight:600;line-height:1.3;color:var(--Ink);font-variant-numeric:tabular-nums}.kl{color:var(--Muted);font-size:12px}
+.score{display:flex;align-items:center;gap:24px}.ring{flex:none;width:112px;height:112px;border-radius:50%;display:grid;place-items:center;font-size:40px;font-weight:600;color:var(--Ink);border:10px solid var(--Track)}
+.ring.good{border-color:var(--Good)}.ring.mid{border-color:var(--Warn)}.ring.bad{border-color:var(--Bad)}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--CardBg);border:1px solid var(--Line);border-radius:12px;overflow:hidden}
+th,td{padding:9px 14px;border-bottom:1px solid var(--Line);text-align:left;vertical-align:top}tr:last-child>td{border-bottom:0}th{font-size:12px;font-weight:600;color:var(--Muted)}
+td.n,th.n{text-align:right}td.n,td.t{font-variant-numeric:tabular-nums;white-space:nowrap}.besser{color:var(--Good)}.schlechter{color:var(--Bad)}
+.tag{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;white-space:nowrap}.Niedrig{color:var(--LowFg);background:var(--LowBg)}.Mittel{color:var(--MidFg);background:var(--MidBg)}.Hoch{color:var(--HighFg);background:var(--HighBg)}.Info{color:var(--InfoFg);background:var(--InfoBg)}
+.OK{color:var(--Good)}.Fehler{color:var(--Bad)}.Uebersprungen{color:var(--Muted)}
+.chart{width:100%;height:auto;background:var(--CardBg);border:1px solid var(--Line);border-radius:12px}
+.chart .grid{stroke:var(--Line);stroke-width:1}.chart .ax{fill:var(--Muted);font-size:12px}.chart .total{fill:none;stroke:var(--Accent);stroke-width:2;stroke-linejoin:round}.chart .main{fill:none;stroke:var(--Muted);stroke-width:1.5;stroke-dasharray:4 3}
+.chart .dot{fill:var(--Accent)}.chart .sdot{stroke:var(--CardBg);stroke-width:1.5}.chart .sdot.good{fill:var(--Good)}.chart .sdot.mid{fill:var(--Warn)}.chart .sdot.bad{fill:var(--Bad)}.chart .lim{stroke-width:1;stroke-dasharray:2 4}.chart .lim.good{stroke:var(--Good)}.chart .lim.mid{stroke:var(--Warn)}.chart .run{stroke:var(--Good);stroke-width:1.5;stroke-dasharray:6 4}.chart .runlbl{fill:var(--Good);font-size:12px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.pc .pv{font-size:20px;font-weight:600;color:var(--Ink);font-variant-numeric:tabular-nums}.pc .pd{font-size:12px;margin:2px 0 8px}.pc .kl[title]{cursor:help}
+.verdict{font-size:16px;font-weight:600;margin:6px 0}.verdict.gemischt{color:var(--Warn)}.sparkx{display:flex;justify-content:space-between;font-size:12px}.chart.spark{border:0;background:transparent}
+.legend{margin-top:8px;color:var(--Muted);font-size:12px}.lg{display:inline-block;width:18px;height:3px;margin:0 6px 3px 14px;vertical-align:middle}.lg:first-child{margin-left:0}.lg.total{background:var(--Accent)}.lg.main{background:repeating-linear-gradient(90deg,var(--Muted) 0 4px,transparent 4px 7px)}.lg.run{background:repeating-linear-gradient(90deg,var(--Good) 0 6px,transparent 6px 10px)}.lg.lim{background:repeating-linear-gradient(90deg,var(--Warn) 0 3px,transparent 3px 6px)}
+.bar{display:grid;grid-template-columns:minmax(120px,240px) 1fr 90px;gap:12px;align-items:center;margin:6px 0}.bt{background:var(--Track);height:8px;border-radius:4px;overflow:hidden}.bf{display:block;height:100%;background:var(--Accent)}.bv{text-align:right;font-variant-numeric:tabular-nums}.bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details{margin:6px 0}td details{margin:0}summary{cursor:pointer}summary:focus-visible{outline:2px solid var(--Ink);outline-offset:2px;border-radius:4px}ul.items{margin:6px 0 0 18px;padding:0}
 @media (max-width:640px){.bar{grid-template-columns:1fr 70px}.bt{grid-column:1/-1;order:3}.score{flex-direction:column;align-items:flex-start}table{display:block;overflow-x:auto}}
 '@
 }
@@ -3784,10 +3785,10 @@ function New-Report {
     $css = Get-ReportCss
     $sb = New-Object Text.StringBuilder
     [void]$sb.Append("<!doctype html><html lang='$Script:Lang'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>$(HT 'WinTidy report')</title><style>$css</style></head><body><div class='wrap'>")
-    [void]$sb.Append("<h1>$(HT 'WinTidy report') &middot; $(HtmlEnc $last.Computer)</h1><div class='muted'>$(HtmlEnc $last.System.OS) $(HtmlEnc $last.System.Version) (Build $(HtmlEnc $last.System.Build)) &middot; $(HtmlEnc $last.System.CPU) &middot; $($last.System.RamGB) GB RAM &middot; $(HtmlEnc $last.System.Board) &middot; BIOS $(HtmlEnc $last.System.BIOS)<br>$(HT 'Last snapshot: {0} ({1})' ([datetime]$last.Zeit).ToString($df) (Get-SnapshotLabelText $last.Label)) &middot; $(HT '{0} snapshots' $all.Count) &middot; WinTidy $Script:Version</div>")
+    [void]$sb.Append("<h1>$(Get-LogoSvg)$(HT 'WinTidy report') &middot; $(HtmlEnc $last.Computer)</h1><div class='muted'>$(HtmlEnc $last.System.OS) $(HtmlEnc $last.System.Version) (Build $(HtmlEnc $last.System.Build)) &middot; $(HtmlEnc $last.System.CPU) &middot; $($last.System.RamGB) GB RAM &middot; $(HtmlEnc $last.System.Board) &middot; BIOS $(HtmlEnc $last.System.BIOS)<br>$(HT 'Last snapshot: {0} ({1})' ([datetime]$last.Zeit).ToString($df) (Get-SnapshotLabelText $last.Label)) &middot; $(HT '{0} snapshots' $all.Count) &middot; WinTidy $Script:Version</div>")
 
     # Score + KPIs
-    [void]$sb.Append("<h2>$(HT 'State')</h2><div class='grid4'><div class='card score' style='grid-column:span 2'><div class='ring $scoreClass'>$score</div><div><div class='kl'>$(HT 'Health score (0-100)')</div>")
+    [void]$sb.Append("<h2>$(HT 'State')</h2><div class='grid4'><div class='card score' style='grid-column:1/-1'><div class='ring $scoreClass'>$score</div><div><div class='kl'>$(HT 'Health score (0-100)')</div>")
     if (@($lastScore.Abzuege).Count) { [void]$sb.Append('<ul class="items">'); foreach ($z in $lastScore.Abzuege) { [void]$sb.Append("<li>&minus;$([int]$z.Punkte) &nbsp;$(HtmlEnc $z.Grund)</li>") }; [void]$sb.Append('</ul>') } else { [void]$sb.Append("<p>$(HT 'No deductions.')</p>") }
     if (@($lastScore.Ausgeschlossen).Count) {
         [void]$sb.Append("<p class='muted' style='margin:10px 0 2px'>$(HT 'Accepted (not counted)')</p><ul class='items'>")
@@ -3798,7 +3799,7 @@ function New-Report {
     [void]$sb.Append('</div></div>')
     $bootTxt = if ($last.Boot.Mittel5) { '{0:N1} s' -f ($last.Boot.Mittel5 / 1000) } else { 'n/a' }
     $kpis = @(
-        @((T 'Boot (Ø 5)'), $bootTxt), @((T 'Free on {0}:' $sysLW), $(if ($sysV) { "$($sysV.FreiGB) GB" } else { 'n/a' })), @((T 'Active startup programs'), $last.Autostart.Aktiv),
+        @((T 'Boot (Ø 5)'), $bootTxt), @((T 'Free on {0}:' $sysLW), $(if ($sysV) { ('{0:N1} GB' -f [double]$sysV.FreiGB) } else { 'n/a' })), @((T 'Active startup programs'), $last.Autostart.Aktiv),
         @((T 'Errors in the log (7 d)'), ($last.Ereignisse.FehlerSystem7T + $last.Ereignisse.FehlerAnwendung7T)), @((T 'Actions total'), "$($okActs.Count) OK"), @((T 'Freed (estimated)'), (Fmt-Bytes $freed))
     )
     foreach ($k in $kpis) { [void]$sb.Append("<div class='card'><div class='kl'>$(HtmlEnc $k[0])</div><div class='kpi'>$(HtmlEnc $k[1])</div></div>") }
@@ -3816,7 +3817,7 @@ function New-Report {
     [void]$sb.Append("<p class='verdict$vcls'>$(HtmlEnc (Get-PerfHeadline $eff))</p>")
     if ($eff) {
         $bn = Get-PerfBootNote $eff; if ($bn) { [void]$sb.Append("<p class='muted'>$(HtmlEnc $bn)</p>") }
-        [void]$sb.Append("<table><tr><th>$(HT 'Key figure')</th><th>$(HT 'Before')</th><th>$(HT 'Now')</th><th>$(HT 'Difference')</th><th>$(HT 'Rating')</th></tr>")
+        [void]$sb.Append("<table><tr><th>$(HT 'Key figure')</th><th class='n'>$(HT 'Before')</th><th class='n'>$(HT 'Now')</th><th class='n'>$(HT 'Difference')</th><th>$(HT 'Rating')</th></tr>")
         foreach ($m in $eff.Metriken) {
             $rt = HtmlEnc $m.BewertungText; if ($m.Unsicher) { $rt += ' <span class="muted">' + (HtmlEnc (T '(PC was busy while measuring)')) + '</span>' }
             $rcl = ''; if ($m.Bewertung -in 'besser', 'schlechter') { $rcl = $m.Bewertung }
@@ -3846,14 +3847,14 @@ function New-Report {
     [void]$sb.Append("<h2>$(HT 'Boot times')</h2>"); [void]$sb.Append((New-BootSvg $boots $runs))
 
     if ($cmp.Count) {
-        [void]$sb.Append("<h2>$(HT 'Before / after')</h2><p class='muted'>$(([datetime]$before.Zeit).ToString($df)) ($(HtmlEnc (Get-SnapshotLabelText $before.Label))) &rarr; $(([datetime]$last.Zeit).ToString($df)) ($(HtmlEnc (Get-SnapshotLabelText $last.Label))). $(HT 'Boot times only change after restarts.')</p><table><tr><th>$(HT 'Metric')</th><th>$(HT 'Before')</th><th>$(HT 'After')</th><th>Delta</th></tr>")
+        [void]$sb.Append("<h2>$(HT 'Before / after')</h2><p class='muted'>$(([datetime]$before.Zeit).ToString($df)) ($(HtmlEnc (Get-SnapshotLabelText $before.Label))) &rarr; $(([datetime]$last.Zeit).ToString($df)) ($(HtmlEnc (Get-SnapshotLabelText $last.Label))). $(HT 'Boot times only change after restarts.')</p><table><tr><th>$(HT 'Metric')</th><th class='n'>$(HT 'Before')</th><th class='n'>$(HT 'After')</th><th class='n'>Delta</th></tr>")
         foreach ($m in $cmp) { $d = if ($null -eq $m.Delta) { '' } elseif ($m.Delta -gt 0) { "+$($m.Delta)" } else { "$($m.Delta)" }; [void]$sb.Append("<tr><td>$(HtmlEnc $m.Kennzahl)</td><td class='n'>$(HtmlEnc $m.Vorher) $(HtmlEnc $m.Einheit)</td><td class='n'>$(HtmlEnc $m.Nachher) $(HtmlEnc $m.Einheit)</td><td class='n $($m.Bewertung)'>$(HtmlEnc $d)</td></tr>") }
         [void]$sb.Append('</table>')
     }
 
     [void]$sb.Append("<h2>$(HT 'Findings (last scan)')</h2>")
     if (@($last.Befunde).Count) {
-        [void]$sb.Append("<table><tr><th>$(HT 'Rule')</th><th>$(HT 'Finding')</th><th>$(HT 'Risk')</th><th>$(HT 'Count')</th><th>$(HT 'Size')</th></tr>")
+        [void]$sb.Append("<table><tr><th>$(HT 'Rule')</th><th>$(HT 'Finding')</th><th>$(HT 'Risk')</th><th class='n'>$(HT 'Count')</th><th class='n'>$(HT 'Size')</th></tr>")
         foreach ($b in $last.Befunde) {
             $items = (@($b.Objekte) | ForEach-Object { "<li class='mono'>$(HtmlEnc $_)</li>" }) -join ''
             [void]$sb.Append("<tr><td class='mono'>$(HtmlEnc $b.Regel)</td><td><details><summary>$(HtmlEnc $b.Titel)</summary><ul class='items'>$items</ul></details></td><td><span class='tag $(if ([string]$b.Risiko -in 'Niedrig', 'Mittel', 'Hoch', 'Info') { [string]$b.Risiko } else { 'Info' })'>$(HtmlEnc (Get-RiskText $b.Risiko))</span></td><td class='n'>$([int]$b.Anzahl)</td><td class='n'>$(if ($b.Bytes) { Fmt-Bytes $b.Bytes })</td></tr>")
@@ -3876,7 +3877,7 @@ function New-Report {
     $off = @($last.Boot.Bremser)
     if ($off.Count) { [void]$sb.Append((New-BarRows ($off | Select-Object -First 12 | ForEach-Object { [pscustomobject]@{ L = "$($_.Typ): $(if ($_.Name) { $_.Name } else { $_.Datei }) ($($_.Anzahl)x)"; V = $_.MittelMs } }) 'L' 'V' { param($v) '{0:N1} s' -f ($v / 1000) })) } else { [void]$sb.Append("<p class='muted'>$(HT 'No data (admin rights needed).')</p>") }
 
-    [void]$sb.Append("<h2>$(HT 'Startup')</h2><table><tr><th>Name</th><th>$(HT 'Location')</th><th>$(HT 'Active')</th><th>$(HT 'Target')</th><th>$(HT 'Delay')</th></tr>")
+    [void]$sb.Append("<h2>$(HT 'Startup')</h2><table><tr><th>Name</th><th>$(HT 'Location')</th><th>$(HT 'Active')</th><th>$(HT 'Target')</th><th class='n'>$(HT 'Delay')</th></tr>")
     foreach ($s in (@($last.Autostart.Liste) | Sort-Object @{ Expression = { [bool]$_.Aktiv }; Descending = $true }, @{ Expression = { $_.DegradationMs }; Descending = $true })) {
         [void]$sb.Append("<tr><td>$(HtmlEnc $s.Name)</td><td>$(HtmlEnc $s.Ort)</td><td>$(if ($s.Aktiv) { "<span class='OK'>$(HT 'on')</span>" } else { "<span class='muted'>$(HT 'off')</span>" })</td><td class='mono'>$(HtmlEnc $s.Ziel)$(if ($s.Zustand -eq 'fehlt') { " <span class='Fehler'>$(HT '(missing)')</span>" })</td><td class='n'>$(if ($s.DegradationMs) { '{0:N1} s' -f ($s.DegradationMs / 1000) })</td></tr>")
     }
@@ -3901,14 +3902,14 @@ function New-Report {
         $lt = Get-LastCoolingTest
         if ($lt) { [void]$sb.Append("<p><b>$(HT 'Last cooling test')</b> ($(([datetime]$lt.Zeit).ToString($df)), $([int]$lt.Sekunden) s, $([int]$lt.Kerne) Threads):</p><ul>"); foreach ($x in @($lt.Punkte)) { [void]$sb.Append("<li class='$(switch ($x.Stufe) { 'krit' { 'bad' } 'warn' { 'mid' } 'ok' { 'good' } default { 'muted' } })'>$(HtmlEnc $x.Text)</li>") }; [void]$sb.Append('</ul>') }
     }
-    if ($perRule.Count) { [void]$sb.Append("<h2>$(HT 'Cleaned up per rule')</h2>"); [void]$sb.Append((New-BarRows ($perRule | Where-Object Bytes) 'Regel' 'Bytes' { param($v) Fmt-Bytes $v })); [void]$sb.Append("<table><tr><th>$(HT 'Rule')</th><th>$(HT 'Actions')</th><th>$(HT 'Size')</th></tr>"); foreach ($p in $perRule) { [void]$sb.Append("<tr><td class='mono'>$(HtmlEnc $p.Regel)</td><td class='n'>$($p.Anzahl)</td><td class='n'>$(Fmt-Bytes $p.Bytes)</td></tr>") }; [void]$sb.Append('</table>') }
+    if ($perRule.Count) { [void]$sb.Append("<h2>$(HT 'Cleaned up per rule')</h2>"); [void]$sb.Append((New-BarRows ($perRule | Where-Object Bytes) 'Regel' 'Bytes' { param($v) Fmt-Bytes $v })); [void]$sb.Append("<table><tr><th>$(HT 'Rule')</th><th class='n'>$(HT 'Actions')</th><th class='n'>$(HT 'Size')</th></tr>"); foreach ($p in $perRule) { [void]$sb.Append("<tr><td class='mono'>$(HtmlEnc $p.Regel)</td><td class='n'>$($p.Anzahl)</td><td class='n'>$(Fmt-Bytes $p.Bytes)</td></tr>") }; [void]$sb.Append('</table>') }
 
     [void]$sb.Append("<h2>$(HT 'Action log')</h2>")
     $dfs = T 'MM-dd HH:mm'
-    if ($actions.Count) { [void]$sb.Append("<table><tr><th>$(HT 'Time')</th><th>$(HT 'Rule')</th><th>$(HT 'Item')</th><th>Status</th><th>$(HT 'Size')</th></tr>"); foreach ($a in ($actions | Sort-Object Zeit -Descending | Select-Object -First 400)) { [void]$sb.Append("<tr><td class='n'>$(([datetime]$a.Zeit).ToString($dfs))</td><td class='mono'>$(HtmlEnc $a.Regel)</td><td>$(HtmlEnc $a.Objekt)$(if ($a.Meldung) { "<div class='muted'>$(HtmlEnc $a.Meldung)</div>" })</td><td class='$($a.Status)'>$(HtmlEnc (Get-StatusText $a.Status))</td><td class='n'>$(if ($a.Bytes) { Fmt-Bytes $a.Bytes })</td></tr>") }; [void]$sb.Append('</table>') } else { [void]$sb.Append("<p class='muted'>$(HT 'No changes made yet.')</p>") }
+    if ($actions.Count) { [void]$sb.Append("<table><tr><th>$(HT 'Time')</th><th>$(HT 'Rule')</th><th>$(HT 'Item')</th><th>Status</th><th class='n'>$(HT 'Size')</th></tr>"); foreach ($a in ($actions | Sort-Object Zeit -Descending | Select-Object -First 400)) { [void]$sb.Append("<tr><td class='t'>$(([datetime]$a.Zeit).ToString($dfs))</td><td class='mono'>$(HtmlEnc $a.Regel)</td><td>$(HtmlEnc $a.Objekt)$(if ($a.Meldung) { "<div class='muted'>$(HtmlEnc $a.Meldung)</div>" })</td><td class='$($a.Status)'>$(HtmlEnc (Get-StatusText $a.Status))</td><td class='n'>$(if ($a.Bytes) { Fmt-Bytes $a.Bytes })</td></tr>") }; [void]$sb.Append('</table>') } else { [void]$sb.Append("<p class='muted'>$(HT 'No changes made yet.')</p>") }
 
-    [void]$sb.Append("<h2>$(HT 'Snapshot history')</h2><table><tr><th>$(HT 'Time')</th><th>$(HT 'Type')</th><th>Score</th><th>$(HT 'Boot Ø')</th><th>$(HT 'Free system')</th><th>$(HT 'Startup programs')</th><th>$(HT 'Errors 7 d')</th></tr>")
-    foreach ($s in ($all | Sort-Object Zeit -Descending)) { $sv = $s.Laufwerke | Where-Object { $_.LW -eq $sysLW } | Select-Object -First 1; [void]$sb.Append("<tr><td class='n'>$(([datetime]$s.Zeit).ToString($df))</td><td>$(HtmlEnc (Get-SnapshotLabelText $s.Label))</td><td class='n'>$([int](Get-SnapshotScore $s $exAll).Wert)</td><td class='n'>$(if ($s.Boot.Mittel5) { '{0:N1} s' -f ($s.Boot.Mittel5 / 1000) })</td><td class='n'>$(if ($sv) { "$($sv.FreiGB) GB" })</td><td class='n'>$($s.Autostart.Aktiv)</td><td class='n'>$($s.Ereignisse.FehlerSystem7T + $s.Ereignisse.FehlerAnwendung7T)</td></tr>") }
+    [void]$sb.Append("<h2>$(HT 'Snapshot history')</h2><table><tr><th>$(HT 'Time')</th><th>$(HT 'Type')</th><th class='n'>Score</th><th class='n'>$(HT 'Boot Ø')</th><th class='n'>$(HT 'Free system')</th><th class='n'>$(HT 'Startup programs')</th><th class='n'>$(HT 'Errors 7 d')</th></tr>")
+    foreach ($s in ($all | Sort-Object Zeit -Descending)) { $sv = $s.Laufwerke | Where-Object { $_.LW -eq $sysLW } | Select-Object -First 1; [void]$sb.Append("<tr><td class='t'>$(([datetime]$s.Zeit).ToString($df))</td><td>$(HtmlEnc (Get-SnapshotLabelText $s.Label))</td><td class='n'>$([int](Get-SnapshotScore $s $exAll).Wert)</td><td class='n'>$(if ($s.Boot.Mittel5) { '{0:N1} s' -f ($s.Boot.Mittel5 / 1000) })</td><td class='n'>$(if ($sv) { "$($sv.FreiGB) GB" })</td><td class='n'>$($s.Autostart.Aktiv)</td><td class='n'>$($s.Ereignisse.FehlerSystem7T + $s.Ereignisse.FehlerAnwendung7T)</td></tr>") }
     [void]$sb.Append('</table>')
     [void]$sb.Append("<p class='muted' style='margin-top:30px'>$(HT 'Data:') <span class='mono'>$(HtmlEnc $Script:DataDir)</span> &middot; $(HT 'created {0}' (Get-Date).ToString($df))</p></div></body></html>")
     $out = Join-Path $Script:DataDir 'WinTidy-Bericht.html'
@@ -5569,8 +5570,8 @@ function New-PolicyReport($A) {
     $df = T 'yyyy-MM-dd HH:mm'
     $css = Get-ReportCss
     $sb = New-Object Text.StringBuilder
-    [void]$sb.Append("<!doctype html><html lang='$Script:Lang'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>$(HT 'WinTidy policy analysis')</title><style>$css .krit{color:var(--bad)}.warn{color:var(--mid)}.hint{color:var(--acc)} td.g{white-space:nowrap}</style></head><body><div class='wrap'>")
-    [void]$sb.Append("<h1>$(HT 'WinTidy policy analysis') &middot; $(HtmlEnc $A.Computer)</h1><div class='muted'>$(HT 'Report created {0}' ([datetime]$A.Zeit).ToString($df)) &middot; WinTidy $(HtmlEnc $A.WinTidy) &middot; $(HT 'read-only, nothing was changed')</div>")
+    [void]$sb.Append("<!doctype html><html lang='$Script:Lang'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>$(HT 'WinTidy policy analysis')</title><style>$css .krit{color:var(--Bad)}.warn{color:var(--Warn)}.hint{color:var(--InfoFg)} td.g{white-space:nowrap}</style></head><body><div class='wrap'>")
+    [void]$sb.Append("<h1>$(Get-LogoSvg)$(HT 'WinTidy policy analysis') &middot; $(HtmlEnc $A.Computer)</h1><div class='muted'>$(HT 'Report created {0}' ([datetime]$A.Zeit).ToString($df)) &middot; WinTidy $(HtmlEnc $A.WinTidy) &middot; $(HT 'read-only, nothing was changed')</div>")
     foreach ($h in @($A.Hinweise)) { [void]$sb.Append("<p class='warn'>$(HtmlEnc $h)</p>") }
     [void]$sb.Append("<h2>$(HT 'Overview')</h2><div class='grid4'>")
     foreach ($k in $A.Zaehler.PSObject.Properties) { [void]$sb.Append("<div class='card'><div class='kl'>$(HtmlEnc $(if ($k.Name -eq 'Intune') { T 'Intune involved' } else { Get-PolArtText $k.Name }))</div><div class='kpi'>$([int]$k.Value)</div></div>") }
@@ -5584,18 +5585,18 @@ function New-PolicyReport($A) {
     if (-not @($A.Befunde).Count) { [void]$sb.Append("<p>$(HT 'No duplicates, conflicts or slow processing found.')</p>") }
     foreach ($b in @($A.Befunde)) {
         $cls = switch ($b.Stufe) { 'krit' { 'krit' } 'warn' { 'warn' } default { 'hint' } }
-        [void]$sb.Append("<div class='card' style='margin:10px 0'><div class='kl'>$(HtmlEnc (Get-PolArtText $b.Art)) &middot; $(HtmlEnc $b.Quelle)</div><div class='$cls' style='font-weight:600;font-size:15px'>$(HtmlEnc $b.Titel)</div><p style='margin:4px 0'>$(HtmlEnc $b.Text)</p>")
+        [void]$sb.Append("<div class='card' style='margin:0 0 12px'><div class='kl'>$(HtmlEnc (Get-PolArtText $b.Art)) &middot; $(HtmlEnc $b.Quelle)</div><div class='$cls' style='font-weight:600;font-size:16px'>$(HtmlEnc $b.Titel)</div><p style='margin:4px 0'>$(HtmlEnc $b.Text)</p>")
         if (@($b.Gpos).Count) { [void]$sb.Append("<p class='muted' style='margin:4px 0'>$(HT 'GPOs: {0}' (@($b.Gpos) -join ', '))</p>") }
         if (@($b.Details).Count) { [void]$sb.Append("<details><summary>$(HT 'Details ({0})' @($b.Details).Count)</summary><ul class='items mono'>"); foreach ($d in @($b.Details)) { [void]$sb.Append("<li>$(HtmlEnc $d)</li>") }; [void]$sb.Append('</ul></details>') }
         [void]$sb.Append('</div>')
     }
     if (@($z.Erweiterungen).Count) {
-        [void]$sb.Append("<h2>$(HT 'Processing time per extension')</h2><p class='muted'>$(HtmlEnc $(if ($z.Quelle -eq 'RSoP') { T 'Source: last run (gpresult).' } else { T 'Source: Group Policy event log, last {0} days.' (Get-PolCfg 'PolicyEventDays') }))</p><table><tr><th>$(HT 'Extension')</th><th>$(HT 'Median')</th><th>$(HT 'Longest')</th><th>$(HT 'At startup')</th><th>$(HT 'At sign-in')</th><th>$(HT 'Runs')</th><th>$(HT 'GPOs')</th></tr>")
+        [void]$sb.Append("<h2>$(HT 'Processing time per extension')</h2><p class='muted'>$(HtmlEnc $(if ($z.Quelle -eq 'RSoP') { T 'Source: last run (gpresult).' } else { T 'Source: Group Policy event log, last {0} days.' (Get-PolCfg 'PolicyEventDays') }))</p><table><tr><th>$(HT 'Extension')</th><th class='n'>$(HT 'Median')</th><th class='n'>$(HT 'Longest')</th><th class='n'>$(HT 'At startup')</th><th class='n'>$(HT 'At sign-in')</th><th class='n'>$(HT 'Runs')</th><th>$(HT 'GPOs')</th></tr>")
         foreach ($x in @($z.Erweiterungen)) { [void]$sb.Append("<tr><td>$(HtmlEnc $x.Name)</td><td class='n'>$([int]$x.MedianMs) ms</td><td class='n'>$([int]$x.MaxMs) ms</td><td class='n'>$(if ($null -ne $x.StartMedianMs) { "$([int]$x.StartMedianMs) ms" } else { '-' })</td><td class='n'>$(if ($null -ne $x.AnmeldungMedianMs) { "$([int]$x.AnmeldungMedianMs) ms" } else { '-' })</td><td class='n'>$([int]$x.Anzahl)</td><td>$(HtmlEnc (@($x.Gpos) -join ', '))</td></tr>") }
         [void]$sb.Append('</table>')
     }
     if (@($A.Gpos).Count) {
-        [void]$sb.Append("<h2>$(HT 'Applied GPOs')</h2><table><tr><th>$(HT 'GPO')</th><th>$(HT 'Part')</th><th>$(HT 'Settings')</th><th>$(HT 'Wins')</th><th>$(HT 'Same value elsewhere')</th><th>$(HT 'Overridden')</th><th>$(HT 'Linked at')</th><th>$(HT 'WMI filter')</th></tr>")
+        [void]$sb.Append("<h2>$(HT 'Applied GPOs')</h2><table><tr><th>$(HT 'GPO')</th><th>$(HT 'Part')</th><th class='n'>$(HT 'Settings')</th><th class='n'>$(HT 'Wins')</th><th class='n'>$(HT 'Same value elsewhere')</th><th class='n'>$(HT 'Overridden')</th><th>$(HT 'Linked at')</th><th>$(HT 'WMI filter')</th></tr>")
         foreach ($g in @($A.Gpos | Sort-Object @{ e = { -not $_.Wirksam } }, Bereich, Name)) {
             $st = $(if (-not $g.Wirksam) { " class='muted'" } else { '' })
             [void]$sb.Append("<tr$st><td>$(HtmlEnc $g.Name)$(if (-not $g.Wirksam) { ' (' + (HT 'not applied') + ')' })</td><td class='g'>$(HtmlEnc (Get-PolPartText $g.Bereich))</td><td class='n'>$([int]$g.Einstellungen)</td><td class='n'>$([int]$g.Gewinnt)</td><td class='n'>$([int]$g.Doppelt)</td><td class='n'>$([int]$g.Ueberstimmt)</td><td>$(HtmlEnc (@($g.Orte | Select-Object -Unique) -join '; '))</td><td>$(HtmlEnc $g.WmiFilter)</td></tr>")

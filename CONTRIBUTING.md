@@ -1,6 +1,6 @@
 # Contributing to WinTidy
 
-Thanks for helping! Issues and pull requests are welcome in **English or German**.
+Thanks for helping! Issues and pull requests are welcome in **English or German**. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
@@ -15,6 +15,10 @@ Thanks for helping! Issues and pull requests are welcome in **English or German*
 - **Registry changes only via `Set-RegValueWithUndo`.** Add new keys to `$Script:RestoreKeyAllow`. Delete folders only with `Remove-TreeNoFollow` / `Get-OldFiles`.
 - **Every new rule** also needs a plain-language entry in `$Script:Friendly` (shown in the app).
 - **Texts in English, translated to German.** Write user-facing texts in English with `T 'Text'` (placeholders: `T 'Step {0} of {1}' $i $n`) and add the German translation to `lang/de.psd1`. `Test-Parse.ps1` fails if a translation is missing. Internal values (categories, risk levels, status codes, snapshot fields) stay as they are. Details: DEVELOPMENT.md, section 3a.
+
+## Design
+
+The app and the report share one design system (colors, type scale, spacing, components). It is described in DEVELOPMENT.md, section 3k. For visible changes, please add screenshots in light and dark; `tools/New-Screenshots.ps1` creates them with demo data.
 
 ## Code style
 
@@ -38,6 +42,11 @@ pwsh ./tests/Test-Storage.ps1   # browser caches, large files, storage figures, 
 pwsh ./tests/Test-Perf.ps1      # performance key figures
 pwsh ./tests/Test-Features.ps1  # security check, Storage Sense, AI inventory, profiles, report for sharing
 pwsh ./tests/Test-Rules.ps1     # rule review: unattended mode, quarantine, new checks, score
+pwsh ./tests/Test-Exclusions.ps1 # exclusions
+pwsh ./tests/Test-Policies.ps1  # policy analysis (GPO, Intune)
+pwsh ./tests/Test-LoadOrder.ps1 # nothing is called before its definition
+pwsh ./tests/Test-Design.ps1    # colors, contrast and sizes of the app and the report
+pwsh ./tests/Test-Analyzer.ps1  # needs: Install-Module PSScriptAnalyzer -Scope CurrentUser
 ```
 
 GitHub Actions also runs them on Windows PowerShell 5.1. `tests/Probe-*.ps1` are read-only diagnostics for real PCs. Their JSON output contains hardware details and is git-ignored, so please don't commit it.

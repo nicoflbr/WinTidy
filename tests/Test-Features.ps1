@@ -63,7 +63,7 @@ $Script:SS = $null
 Check 'Storage Sense unknown: nothing shown' (@(Run 'SYS-STORAGESENSE').Count -eq 0)
 $Script:SS = [pscustomobject]@{ Aktiv = $false; DownloadsTage = 0; PapierkorbTage = 0; Richtlinie = $null }
 $i = @(Run 'SYS-STORAGESENSE')
-Check 'Storage Sense off: one neutral note' ($i.Count -eq 1 -and @(Stufen $i)[0] -eq '')
+Check 'Storage Sense off: no note (nothing to do)' ($i.Count -eq 0)
 $Script:SS = [pscustomobject]@{ Aktiv = $true; DownloadsTage = 0; PapierkorbTage = 30; Richtlinie = $null }
 $i = @(Run 'SYS-STORAGESENSE')
 Check 'Storage Sense on without Downloads cleanup: green' ($i.Count -eq 1 -and @(Stufen $i)[0] -eq 'ok')
@@ -75,12 +75,12 @@ Check 'Policy turns it off: neutral note' (@(Stufen (Run 'SYS-STORAGESENSE'))[0]
 
 # --- SYS-AI ---
 function Get-AiFeatureState { $Script:AI }
-function New-Ai { [pscustomobject]@{ CopilotApp = $false; CopilotRichtlinieAus = $false; RecallAktiv = $null; RecallRichtlinie = $null; DatenanalyseAus = $false } }
+function New-Ai { [pscustomobject]@{ CopilotRichtlinieAus = $false; RecallAktiv = $null; RecallRichtlinie = $null; DatenanalyseAus = $false } }
 $Script:AI = New-Ai
 Check 'Nothing known: no findings' (@(Run 'SYS-AI').Count -eq 0)
-$Script:AI = New-Ai; $Script:AI.RecallAktiv = $true; $Script:AI.CopilotApp = $true
+$Script:AI = New-Ai; $Script:AI.RecallAktiv = $true
 $i = @(Run 'SYS-AI')
-Check 'Recall on and Copilot installed: two neutral notes' ($i.Count -eq 2 -and (Stufen $i | Where-Object { $_ -ne '' }).Count -eq 0)
+Check 'Recall on: one neutral note' ($i.Count -eq 1 -and (Stufen $i | Where-Object { $_ -ne '' }).Count -eq 0)
 $Script:AI = New-Ai; $Script:AI.RecallAktiv = $false; $Script:AI.CopilotRichtlinieAus = $true; $Script:AI.DatenanalyseAus = $true
 Check 'Recall off, Copilot and AI analysis blocked: three green points' (@(Run 'SYS-AI').Count -eq 3 -and (Stufen (Run 'SYS-AI') | Where-Object { $_ -ne 'ok' }).Count -eq 0)
 $Script:AI = New-Ai; $Script:AI.RecallRichtlinie = 0

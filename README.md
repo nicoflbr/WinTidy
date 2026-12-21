@@ -82,14 +82,14 @@ Measures first, explains every suggestion, asks before it changes anything, and 
 
 | Area | Examples |
 |---|---|
-| **Storage** | Temp files by age, Windows Disk Cleanup, `Windows.old` (only after 10 days), WinSxS cleanup, crash dumps, old recycle-bin items, unused driver packages, hibernation file size on desktops, large browser caches (cache folders only, never cookies or sign-ins), an overview of large and old personal files (shown only, never deleted) |
-| **Startup** | Broken and orphaned startup entries, active startup programs ranked by their *measured* boot delay |
+| **Storage** | Temp files by age, Windows Disk Cleanup, `Windows.old` (only after 10 days), WinSxS cleanup, crash dumps, old recycle-bin items, unused driver packages, hibernation file size on desktops, large browser caches (cache folders only, never cookies or sign-ins), an overview of large and old personal files, Linux/Docker disks, phone backups and package caches (shown only, never deleted) |
+| **Startup** | Broken startup entries, active startup programs ranked by their *measured* boot delay |
 | **Tasks and services** | Scheduled tasks and services pointing to missing files, harmful patterns in home-made "maintenance" scripts |
 | **Apps** | Side-by-side duplicate versions, outdated programs (via winget) |
 | **Debloat** (own page) | Ads and suggestions in Windows, tracking and personalisation, taskbar and Start clutter, advertising, Microsoft and PC-maker Store apps. Per user, settings can be undone, nothing machine-wide |
-| **System** | Ghost devices, restore-point storage, SSD TRIM, stuck maintenance, DISM/SFC health, Game Bar background recording |
+| **System** | Ghost devices, restore-point storage, SSD TRIM, stuck maintenance, DISM/SFC health, file system errors, Game Bar background recording |
 | **Hardware and cooling** | CPU/GPU temperatures, fan behavior, throttling, drive health and wear (SMART), WHEA and memory errors, battery wear, refresh rate, single-channel RAM, XMP/EXPO, PCIe link width, power plan limits, Intel 13th/14th gen microcode |
-| **Security and stability** | Windows support status and update age, Secure Boot, antivirus and firewall (including third-party), UAC, BIOS age, risky "tweaks" (pagefile off, SysMain off, Defender disabled by policy), event log warnings |
+| **Security and stability** | Windows support status (including Windows 10 with Extended Security Updates) and update age, Secure Boot, antivirus and firewall (including third-party), UAC, SMB 1.0, readable auto-logon passwords, recovery environment, whether a backup is recognizable, risky "tweaks" (pagefile, SmartScreen or driver block list off), event log warnings |
 
 A built-in **cooling test** loads the CPU for about a minute and checks whether performance drops because of heat, whether the CPU reaches its limit and whether the fans react. It stops on its own on overheating, heavy throttling, or when a laptop is unplugged.
 

@@ -196,6 +196,7 @@
   "GpuDriverMaxAgeDays": 365,
   "ExtraTempPaths": [],
   "BrowserCacheMinMB": 500,
+  "HiddenStorageMinMB": 2048,
   "BigFileMinMB": 1024,
   "DownloadsOldDays": 90,
   "CheckReminderDays": 30,
@@ -227,6 +228,7 @@
   },
   "CoolingTestSeconds": 60,
   "WinOldMinAgeDays": 10,
+  "WindowsEsuEnd": "2027-10-12",
   "WindowsSupportEnd": {
     "19041": "2021-12-14",
     "19042": "2022-05-10",

@@ -58,6 +58,7 @@ WinTidy\
     Test-Perf.ps1        # performance key figures: idle median, verdict with tolerance, start times after the optimization, history, report
     Test-Features.ps1    # SEC-HEALTH, SYS-STORAGESENSE, SYS-AI, profiles (export/import), shareable report
     Test-Rules.ps1       # rule review 1.10: unattended mode, quarantine, blue screen dumps, ghost devices, new checks, score
+    Test-Checks.ps1      # 1.18: skipped checks and time limits, winget output, hidden storage, backup hint, ESU, new security points, free space trend, score
     Test-Exclusions.ps1  # exclusions 1.12: storage, item keys, filtered findings, fix defense, score with exclusions, history/report, GUI API, CLI
     Test-Policies.ps1    # policy analysis 1.13: RSoP parser, duplicates/conflicts, times, slowdown patterns, Intune overlaps, report, GUI API, read-only
     Test-Design.ps1      # design system 1.17: contrast, type scale, radii, same colors in app and report (section 3k)
@@ -304,7 +305,7 @@ Every rule is a `[pscustomobject]` in `$Script:Rules`:
 
 **Rules for `Detect`:**
 - changes nothing on the PC - the only exception are WinTidy's own cache files in the data folder (e.g. the WinSxS analysis, only valid results)
-- external programs that can take long or wait for Windows only via `Invoke-ProcessLimited` (time limit, Cancel works, ends only its own process tree). If a check had to be skipped, set `$Script:Cache.NichtGeprueft[<RuleId>]` and say why in an info rule directly after it (example: `CLN-WINSXS` / `CLN-WINSXS-INFO`)
+- external programs that can take long or wait for Windows only via `Invoke-ProcessLimited` (time limit, Cancel works, ends only its own process tree). If a check had to be skipped, call `Set-NotChecked <RuleId> <aktiv|zeit|fehler>`: the last rule `SYS-SKIPPED` shows the reason (since 1.18, before: `CLN-WINSXS-INFO`). Add the rule Id to the list in `Get-SelectedRules`, so that `-Rule <RuleId>` shows it too. Do not use the DISM cmdlets (`Repair-WindowsImage`, `Get-WindowsOptionalFeature`) in `Detect`: they cannot be cancelled and wait for Windows without limit
 - no output except items (swallow return values of other commands with `| Out-Null` or `$null =`)
 - store expensive results in `$Script:Cache`
 - respect `-Deep` for slow checks
@@ -399,11 +400,10 @@ Start at 100, deductions (see `Get-HealthScore`):
 | Windows version without security updates (`WindowsSupportEnd`) | 20 |
 | Windows Update switched off / no updates for > 40 days | 15 / 10 |
 | boot average of 5 > 90 s / > 60 s / > 40 s | 15 / 10 / 5 |
-| active autostarts > 15 / > 10 | 10 / 5 |
+| active autostarts > 15 / > 10 (since 1.18 without `ProtectedStartup`) | 10 / 5 |
 | orphaned autostarts | 1 each, max. 5 |
-| errors in system and application log (7 days) > 200 / > 50 | 5 / 3 |
+| errors in system and application log (7 days) > 200 / > 50 (since 1.18 without `Ereignisse.Harmlos7T`: DCOM 10016, Kernel-EventTracing) | 5 / 3 |
 | old driver packages > 10 | 3 |
-| ghost devices > 50 | 2 |
 | Secure Boot off | 4 (until 1.9: 8 – WinTidy itself advises non-experts not to switch it on) |
 | User Account Control off (`Sicherheit.UacAus`, since 1.10) | 8 |
 | firewall off for at least one network profile and no other firewall active (`Sicherheit.FirewallProfileAus`, since 1.10) | 10 |
@@ -414,7 +414,7 @@ Start at 100, deductions (see `Get-HealthScore`):
 | hardware: critical points with `Wertung = dauer` (drive, memory errors, battery, stopped fan …) | 5 per point, max. 10 |
 | hardware: irregularities with `Wertung = dauer` | 1 per point, max. 3 |
 
-Each deduction has a stable Id (`Get-ScoreInfo`, stored in `Score.Abzuege[].Id`) so that it can be accepted (section 3h): `SCORE-FREESPACE`, `SCORE-BOOT`, `SCORE-AUTOSTART`, `STA-ORPHAN`, `SCORE-ERRORS`, `CLN-DRIVERSTORE`, `SYS-GHOST`, `SCORE-SECUREBOOT`, `SCORE-UAC`, `SCORE-FIREWALL`, `SCORE-ANTIVIRUS`, `SEC-EXECPOLICY`, `SCORE-WINSUPPORT`, `SCORE-WINUPDATE`, `CLN-RECYCLE`, `EVT-HEALTH`, `SCORE-HWCRIT`, `SCORE-HWWARN`. Three of them cannot be accepted (`SCORE-ANTIVIRUS`, `SCORE-WINSUPPORT`, `SCORE-HWCRIT`, see 3h). Accepted deductions count 0; the report shows them and "Without exclusions the score would be N".
+Each deduction has a stable Id (`Get-ScoreInfo`, stored in `Score.Abzuege[].Id`) so that it can be accepted (section 3h): `SCORE-FREESPACE`, `SCORE-BOOT`, `SCORE-AUTOSTART`, `STA-ORPHAN`, `SCORE-ERRORS`, `CLN-DRIVERSTORE`, `SCORE-SECUREBOOT`, `SCORE-UAC`, `SCORE-FIREWALL`, `SCORE-ANTIVIRUS`, `SEC-EXECPOLICY`, `SCORE-WINSUPPORT`, `SCORE-WINUPDATE`, `CLN-RECYCLE`, `EVT-HEALTH`, `SCORE-HWCRIT`, `SCORE-HWWARN`. Three of them cannot be accepted (`SCORE-ANTIVIRUS`, `SCORE-WINSUPPORT`, `SCORE-HWCRIT`, see 3h). Accepted deductions count 0; the report shows them and "Without exclusions the score would be N".
 
 Snapshots in time (current temperature, current throttling, event 37) deliberately don't count: they depend on what the PC is doing at the moment and would distort before/after.
 
@@ -439,6 +439,7 @@ pwsh ./tests/Test-Storage.ps1   # browser caches (only cache folders, browser op
 pwsh ./tests/Test-Perf.ps1      # performance key figures: idle median/calm, verdict + tolerance, starts after the optimization, history, report (EN/DE)
 pwsh ./tests/Test-Features.ps1  # security health check, Storage Sense, AI inventory, profiles round trip and errors, anonymized report, PDF fallback
 pwsh ./tests/Test-Rules.ps1     # rule review 1.10: -Yes fails closed, quarantine, dumps kept, ghost devices by age, new checks, score
+pwsh ./tests/Test-Checks.ps1    # 1.18: skipped checks, time limits, hidden storage, backup, ESU, security points, trend, score
 pwsh ./tests/Test-Exclusions.ps1 # exclusions 1.12: storage, item keys, filtered findings, fix defense, score, history/report, GUI API, CLI
 pwsh ./tests/Test-Policies.ps1  # policy analysis 1.13: RSoP parser, duplicates/conflicts, times, slowdown patterns, Intune overlaps, report, read-only
 pwsh ./tests/Test-Design.ps1    # design system 1.17: contrast (WCAG AA), type scale, radii, tokens in every theme, app = report
@@ -525,7 +526,9 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 
 ## 9. Known limits
 
-- `CLN-WINSXS` cannot tell what Windows is doing beyond `TiWorker.exe`: if DISM waits for something else, the 3-minute limit applies. The cleanup itself (`Fix`) and `Repair-WindowsImage`, `winget upgrade` and `Repair-Volume` in other rules have no time limit.
+- `CLN-WINSXS` cannot tell what Windows is doing beyond `TiWorker.exe`: if DISM waits for something else, the 3-minute limit applies. Repairs and cleanups with DISM/SFC stop after 2 hours. The installation of a program update (`winget upgrade --id`) has no time limit on purpose: an installer stopped halfway leaves a broken program behind.
+- Windows 10 with Extended Security Updates is recognized by the build revision (19045.6575 or newer), not by the enrollment itself: right after enrolling, the hint stays until the first of these updates is installed.
+- `SEC-BACKUP` only recognizes known programs, File History and the OneDrive folder backup. It never claims that there is no backup, and "found" does not mean that the backup works.
 - `cleanmgr /sagerun` may show a small progress window and run for a long time on some builds (timeout 60 minutes).
 - pnputil and winget parsing: German and English tested, other languages maybe not (Detect then simply returns nothing).
 - Boot slowdowns are matched to autostarts via the file name (heuristic).
@@ -557,6 +560,7 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 - [ ] Ryzen X3D with two CCDs: core parking prerequisites (chipset driver, Game Bar, power plan)
 - [x] `SYS-GHOST` only devices not seen for ≥ 90 days (`DEVPKEY_Device_LastRemovalDate`) (1.10)
 - [ ] NVMe PCIe link, GPU stays in P0 at idle
+- [x] Free space trend of the Windows drive from the snapshots (`Get-FreeSpaceTrend`, 1.18)
 - [ ] `SYS-TWEAKS` with a fix (pagefile automatic, Prefetch/SysMain on) incl. undo
 - [ ] Autostart via scheduled tasks with a logon trigger and services of vendor tools; score only without protected entries (partly done in 1.12: the user can exclude startup entries, section 3h; automatic detection of vendor entries is still open)
 - [ ] Error counting with an exclusion list (DCOM 10016 etc.) and per day of uptime; score cap per category; mark "coverage" (admin/sensors) and comparability before/after
@@ -580,7 +584,7 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 - [x] Rule: browser caches (only when the browser is not running; Chrome/Edge/Vivaldi/Brave/Opera/Firefox) - `CLN-BROWSER` (1.7)
 - [x] Large and old files in the personal folders, only shown - `CLN-BIGFILES` (1.7)
 - [x] Reminder to check again after `CheckReminderDays` (app banner, CLI menu) - without a scheduled task (1.7)
-- [ ] Rule: shrink WSL/Docker VHDX (Optimize-VHD or `diskpart compact`), only with a hint
+- [x] WSL/Docker VHDX, phone backups, package caches: only shown - `CLN-HIDDENBIG` (1.18). Shrinking stays manual (`Optimize-VHD`/`diskpart compact` need a stopped WSL)
 - [ ] Rule: Steam shader cache/download leftovers, Ubisoft/EA patch leftovers without an installed game
 - [ ] Rule: inconsistent OneDrive folder backup (two "Documents" folders)
 - [ ] Rule: PowerShell modules in profiles that belong to no installed PowerShell version
@@ -592,7 +596,7 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 - [ ] Combined report across several PCs
 - [ ] Benchmark mode (disk sequential/4K with `winsat` or DiskSpd, app start time measurement) as additional key figures. The passive key figures (start time, idle load, memory, drive activity ...) are done since 1.8 (section 3e)
 
-**Deliberately not planned:** registry cleaners, telemetry/privacy "hardening" packs, switching off security features, driver updaters from third-party sources, cleaning `C:\Windows\Installer` (orphaned patch files - breaks repairs and uninstalls), emptying the thumbnail cache or Prefetch (rebuilt right away, no lasting effect).
+**Deliberately not planned:** registry cleaners, telemetry/privacy "hardening" packs, switching off security features, driver updaters from third-party sources, cleaning `C:\Windows\Installer` (orphaned patch files - breaks repairs and uninstalls), emptying the thumbnail cache or Prefetch (rebuilt right away, no lasting effect), startup state values of removed programs (`STA-APPROVED-ORPHAN` until 1.17: pure registry cleaning without any effect).
 
 ---
 
@@ -634,3 +638,11 @@ All rules were challenged one by one against the principles. Lessons for future 
 - **Substring matching is fail-safe only for protection lists:** for lists that trigger an action, match whole words.
 - **The score should weigh real risks:** UAC and firewall off weigh more than a PowerShell execution policy; something WinTidy itself tells non-experts not to touch (Secure Boot) should not cost much.
 - **Shipped defaults are for every PC:** entries that only one PC needs (programs excluded from updates, its own heavy startup apps) belong in `WinTidy.config.local.json`.
+
+## 14. Second review of the whole tool (1.18, 2026-12-21)
+
+- **"Nothing found" must never hide "not checked":** every external call has a limit, and one common rule names what is missing.
+- **Tips WinTidy cannot justify are noise:** hints without an action ("Storage Sense is off, that is fine", "Copilot is installed") and hints true for almost every PC (BIOS older than 2 years) are gone or raised.
+- **What WinTidy tells people to keep must not cost points:** protected startup programs, harmless Windows events, old device entries.
+- **Windows changes:** settings for buttons that no longer exist (Copilot button, Chat) are removed from the catalog; check the catalog and `WindowsSupportEnd`/`WindowsEsuEnd` with every yearly Windows version.
+- **Personal data is only shown:** Linux disks and phone backups can be the only copy.

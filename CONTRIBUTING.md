@@ -42,6 +42,7 @@ pwsh ./tests/Test-Storage.ps1   # browser caches, large files, storage figures, 
 pwsh ./tests/Test-Perf.ps1      # performance key figures
 pwsh ./tests/Test-Features.ps1  # security check, Storage Sense, AI inventory, profiles, report for sharing
 pwsh ./tests/Test-Rules.ps1     # rule review: unattended mode, quarantine, new checks, score
+pwsh ./tests/Test-Checks.ps1    # skipped checks and time limits, hidden storage, backup hint, new security points
 pwsh ./tests/Test-Exclusions.ps1 # exclusions
 pwsh ./tests/Test-Policies.ps1  # policy analysis (GPO, Intune)
 pwsh ./tests/Test-LoadOrder.ps1 # nothing is called before its definition

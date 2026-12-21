@@ -11,7 +11,7 @@ $Script:Lang = 'en'; $Script:De = $null
 foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Parent -is [System.Management.Automation.Language.NamedBlockAst] -and $n.Parent.Parent -eq $ast }, $false)) { . ([scriptblock]::Create($f.Extent.Text)) }
 foreach ($a in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Parent.Parent -eq $ast -and $n.Left.Extent.Text -match '^\$Script:(DefaultConfig|Friendly|Browser\w+)$' }, $false)) { . ([scriptblock]::Create($a.Extent.Text)) }
 # Only the storage rules tested here
-$Script:Rules = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ConvertExpressionAst] -and $n.Child -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text -match "^\[pscustomobject\]@\{ Id = 'CLN-(BROWSER|BIGFILES|WINSXS|WINSXS-INFO)'" }, $true) | ForEach-Object { & ([scriptblock]::Create($_.Extent.Text)) })
+$Script:Rules = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ConvertExpressionAst] -and $n.Child -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text -match "^\[pscustomobject\]@\{ Id = 'CLN-(BROWSER|BIGFILES|WINSXS)|SYS-SKIPPED'" }, $true) | ForEach-Object { & ([scriptblock]::Create($_.Extent.Text)) })
 $Script:Cfg = @{}; foreach ($k in $Script:DefaultConfig.Keys) { $Script:Cfg[$k] = $Script:DefaultConfig[$k] }
 $Script:DataDir = $TestData; $Script:SnapDir = Join-Path $TestData 'snapshots'; $Script:RunsDir = Join-Path $TestData 'runs'
 New-Item -ItemType Directory -Force $Script:SnapDir, $Script:RunsDir | Out-Null
@@ -238,7 +238,7 @@ function Test-RebootPending { $false }
 function Test-ServicingBusy { if ($Script:Busy -is [string]) { throw $Script:Busy }; $Script:Busy }
 function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec) { $Script:Calls++; if ($Script:Dism -is [string]) { throw $Script:Dism }; $Script:Dism }
 function New-Dism($Code, $Text, $Zeit = $false) { [pscustomobject]@{ Zeitlimit = $Zeit; ExitCode = $Code; Ausgabe = $Text; Fehlerausgabe = '' } }
-function Get-Sxs { $Script:Cache = @{}; $Script:Calls = 0; [pscustomobject]@{ Fund = @(& (Rule 'CLN-WINSXS').Detect); Info = @(& (Rule 'CLN-WINSXS-INFO').Detect) } }
+function Get-Sxs { $Script:Cache = @{}; $Script:Calls = 0; [pscustomobject]@{ Fund = @(& (Rule 'CLN-WINSXS').Detect); Info = @(& (Rule 'SYS-SKIPPED').Detect) } }
 $Script:Dism = New-Dism 0 $gut
 $Script:Busy = $true; $s = Get-Sxs
 Check 'WinSxS: Windows installs updates -> DISM not started, reason shown, no cache' ($Script:Calls -eq 0 -and $s.Fund.Count -eq 0 -and $s.Info.Count -eq 1 -and $s.Info[0].Label -match 'installing updates' -and -not (Test-Path $sxsFile)) "$($Script:Calls) $($s.Info.Label)"
@@ -247,7 +247,7 @@ $Script:Busy = $false; $null = & (Rule 'CLN-WINSXS').Detect
 Check 'WinSxS: not tried again in the same run' ($Script:Calls -eq 0)
 foreach ($c in @(
         @{ N = 'time limit'; D = (New-Dism $null '' $true); M = 'after 3 minutes' }, @{ N = 'error code'; D = (New-Dism 1726 'Error: 1726'); M = '1726' }
-        @{ N = 'no usable output'; D = (New-Dism 0 'Deployment Image Servicing'); M = 'failed' }, @{ N = 'DISM does not start'; D = 'cannot start'; M = 'cannot start' })) {
+        @{ N = 'no usable output'; D = (New-Dism 0 'Deployment Image Servicing'); M = 'reported an error' }, @{ N = 'DISM does not start'; D = 'cannot start'; M = 'cannot start' })) {
     $Script:Dism = $c.D; $s = Get-Sxs
     Check "WinSxS: $($c.N) -> reason shown, no finding, no cache" ($Script:Calls -eq 1 -and $s.Fund.Count -eq 0 -and $s.Info.Count -eq 1 -and $s.Info[0].Label -match $c.M -and -not (Test-Path $sxsFile)) $s.Info.Label
 }
@@ -264,11 +264,11 @@ Remove-Item $sxsFile
 
 # Shown in the app and in the report, but not selectable and without effect on the score
 $Script:Busy = $true
-$sxsRules = @($Script:Rules | Where-Object Id -like 'CLN-WINSXS*'); $alleRegeln = $Script:Rules; $Script:Rules = $sxsRules
+$sxsRules = @($Script:Rules | Where-Object Id -in 'CLN-WINSXS', 'SYS-SKIPPED'); $alleRegeln = $Script:Rules; $Script:Rules = $sxsRules
 $Script:AreaNames = @{}
 function Get-HardwarePoints { @() }
 $f = @(Get-AllFindings $false $null)
-Check 'App: only the hint, not fixable, nothing preselected' ($f.Count -eq 1 -and $f[0].Id -eq 'CLN-WINSXS-INFO' -and -not $f[0].Fixbar -and @($f[0].Items | Where-Object Selected).Count -eq 0) (($f | ForEach-Object Id) -join ',')
+Check 'App: only the hint, not fixable, nothing preselected' ($f.Count -eq 1 -and $f[0].Id -eq 'SYS-SKIPPED' -and -not $f[0].Fixbar -and @($f[0].Items | Where-Object Selected).Count -eq 0) (($f | ForEach-Object Id) -join ',')
 $Script:Log = New-Object System.Collections.Generic.List[string]
 function W([string]$Text, [string]$Color = 'Gray', [switch]$NoNewline) { $Script:Log.Add($Text) }
 $Script:Cache = @{}; $Rule = @('CLN-WINSXS'); $res = Invoke-Rules $true; $Rule = $null

@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.17.0'
+$Script:Version = '1.18.0'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -240,6 +240,7 @@ $Script:DefaultConfig = [ordered]@{
     GpuDriverMaxAgeDays     = 365      # HW-HINTS: hint if the graphics driver is older than this
     ExtraTempPaths          = @()      # additional temp folders (e.g. 'C:\Temp'), only if they really contain nothing but disposable files
     BrowserCacheMinMB       = 500      # CLN-BROWSER: browser caches are only offered from this size per browser
+    HiddenStorageMinMB      = 2048     # CLN-HIDDENBIG (only shown): minimum size of Linux/Docker disks, phone backups and package caches
     BigFileMinMB            = 1024     # CLN-BIGFILES (only shown, never deleted): minimum size of a file in the personal folders
     DownloadsOldDays        = 90       # CLN-BIGFILES: files in Downloads older than this count as "old"
     CheckReminderDays       = 30       # app/menu: remind to check again after this many days without a check (0 = never)
@@ -262,6 +263,8 @@ $Script:DefaultConfig = [ordered]@{
     WinOldMinAgeDays        = 10
     # End of security updates per Windows build (Home/Pro; Enterprise/Education: +12 months). Source: Microsoft Lifecycle
     WindowsSupportEnd       = [ordered]@{ '19041' = '2021-12-14'; '19042' = '2022-05-10'; '19043' = '2022-12-13'; '19044' = '2023-06-13'; '19045' = '2025-10-14'; '22000' = '2023-10-10'; '22621' = '2024-10-08'; '22631' = '2025-11-11'; '26100' = '2026-10-13'; '26200' = '2027-10-12'; '26300' = '2028-10-10'; '28000' = '2028-03-14' }
+    # Windows 10 with Extended Security Updates (free for private PCs after enrolling): end of the program. Source: Microsoft
+    WindowsEsuEnd           = '2027-10-12'
     # Updates: GitHub repository whose releases WinTidy installs, hours between automatic checks, master switch ($false = never update)
     UpdateRepo              = 'nicoflbr/WinTidy'
     UpdateIntervalHours     = 24
@@ -279,6 +282,7 @@ function Merge-Config {
             $user = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($prop in $user.PSObject.Properties) {
                 if ($prop.Name -like '_*') { continue }
+                if (-not $Script:DefaultConfig.Contains($prop.Name)) { Write-Warning (T 'Configuration {0}: unknown entry "{1}" (typing error?) - it has no effect' (Split-Path $p -Leaf) $prop.Name) }
                 $def = $cfg[$prop.Name]
                 if (($def -is [hashtable] -or $def -is [System.Collections.Specialized.OrderedDictionary]) -and $prop.Value -is [pscustomobject]) {
                     # Merge tables (e.g. DiskTempWarnC) per sub-key instead of replacing them completely
@@ -611,10 +615,6 @@ $Script:DebloatTweaks = @(
         Werte = @((Dv 'HKCU:\Software\Microsoft\Input\TIPC' 'Enabled' 0)) }
     @{ Id = 'bing'; Gruppe = 'DBL-SHELL'; Min = 0; Titel = (T 'Remove web results (Bing) from Start menu search')
         Werte = @((Dv 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1)) }
-    @{ Id = 'copilot-btn'; Gruppe = 'DBL-SHELL'; Min = 22621; Titel = (T 'Hide the Copilot button in the taskbar')
-        Werte = @((Dv 'CV:\Explorer\Advanced' 'ShowCopilotButton' 0)) }
-    @{ Id = 'chat'; Gruppe = 'DBL-SHELL'; Min = 22000; Titel = (T 'Hide the Chat (Teams) icon in the taskbar')
-        Werte = @((Dv 'CV:\Explorer\Advanced' 'TaskbarMn' 0)) }
     @{ Id = 'taskview'; Gruppe = 'DBL-SHELL'; Min = 0; Titel = (T 'Hide the Task view button in the taskbar')
         Werte = @((Dv 'CV:\Explorer\Advanced' 'ShowTaskViewButton' 0)) }
     @{ Id = 'search-icon'; Gruppe = 'DBL-SHELL'; Min = 0; Titel = (T 'Show search as an icon instead of a search box')
@@ -709,7 +709,7 @@ MS|Microsoft.NetworkSpeedTest|Network Speed Test
 MS|Microsoft.Office.Sway|Sway
 MS|Microsoft.OneConnect|One Connect
 MS|Microsoft.XboxApp|Xbox Console Companion
-MS|Microsoft.MicrosoftOfficeHub|Office Hub
+MS|Microsoft.MicrosoftOfficeHub|Microsoft 365 Copilot (Office Hub)
 MS|Microsoft.Todos|Microsoft To Do
 MS|Microsoft.WindowsAlarms|Alarms & Clock
 MS|Microsoft.WindowsMaps|Windows Maps
@@ -718,6 +718,10 @@ MS|Microsoft.YourPhone|Phone Link
 MS|MicrosoftWindows.CrossDevice|Cross Device Experience
 MS|Microsoft.Whiteboard|Whiteboard
 MS|Microsoft.windowscommunicationsapps|Mail & Calendar
+MS|Microsoft.Copilot|Copilot
+MS|Microsoft.OutlookForWindows|Outlook (new)
+MS|MSTeams|Microsoft Teams
+MS|MicrosoftCorporationII.MicrosoftFamily|Microsoft Family
 OEM|AD2F1837.OMENCommandCenter|HP OMEN Gaming Hub
 OEM|AcerIncorporated.AcerCareCenterS|Acer Care Center S
 OEM|B9ECED6F.ASUSPCAssistant|MyASUS
@@ -971,7 +975,7 @@ function Get-StartupItems {
 
 function Get-DriverPackages {
     if ($Script:Cache.Drivers) { return $Script:Cache.Drivers }
-    $raw = & pnputil.exe /enum-drivers 2>$null
+    $raw = @(); try { $raw = @((Invoke-ProcessLimited "$env:windir\System32\pnputil.exe" '/enum-drivers' 120).Ausgabe -split "`r?`n") } catch { }
     $pk = New-Object System.Collections.Generic.List[object]; $cur = @{}
     foreach ($l in (@($raw) + '')) {
         if ($l -match '^\s*$') { if ($cur.Pub) { $pk.Add([pscustomobject]$cur) }; $cur = @{}; continue }
@@ -1223,12 +1227,14 @@ function Stop-OwnProcessTree([System.Diagnostics.Process]$Proc) {
 }
 # Runs a console program with a time limit and returns its output. Both streams are read in the background (a full pipe would
 # block the program). The wait is split into short steps: if the check is cancelled (app: BeginStop, command line: Ctrl+C),
-# PowerShell gets control back and "finally" ends the program. Exe = full path.
-function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec) {
+# PowerShell gets control back and "finally" ends the program. Exe = full path. $Kodierung only if the program does not use the
+# console code page (winget: UTF-8).
+function Invoke-ProcessLimited([string]$Exe, [string]$Argumente, [int]$TimeoutSec, [System.Text.Encoding]$Kodierung = $null) {
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = New-Object System.Diagnostics.ProcessStartInfo $Exe, $Argumente
     $p.StartInfo.UseShellExecute = $false; $p.StartInfo.CreateNoWindow = $true
     $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true
+    if ($Kodierung) { $p.StartInfo.StandardOutputEncoding = $Kodierung; $p.StartInfo.StandardErrorEncoding = $Kodierung }
     $fertig = $false
     try {
         [void]$p.Start()
@@ -1312,11 +1318,15 @@ function Get-WindowsSupportInfo {
     if ($wert -and $ed -notmatch '(?i)LTSC|EnterpriseS|IoT|Server') {
         try { $ende = [datetime]::ParseExact([string]$wert, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); if ($ed -match '(?i)Enterprise|Education' -and [int]$build -ge 22000) { $ende = $ende.AddMonths(12) } } catch { }
     }
+    # Windows 10 22H2: only PCs enrolled in the Extended Security Updates get a revision from November 2025 (19045.6575) on.
+    # This is what counts - not the enrollment itself, but that the updates really arrive.
+    $esu = ($build -eq '19045' -and $ende -and [int]$cv.UBR -ge 6575)
+    if ($esu) { try { $ende = [datetime]::ParseExact([string]$Script:Cfg.WindowsEsuEnd, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } catch { } }
     $tage = $null
     try { $d = (New-Object -ComObject Microsoft.Update.AutoUpdate).Results.LastInstallationSuccessDate; if ($d -and ([datetime]$d).Year -ge 2010) { $tage = [int]((Get-Date) - [datetime]$d).TotalDays } } catch { }
     $wu = Get-CimInstance Win32_Service -Filter "Name='wuauserv'" -ErrorAction SilentlyContinue
     $name = ("{0} {1}" -f $(if ([int]$build -ge 22000) { 'Windows 11' } else { 'Windows 10' }), $cv.DisplayVersion).Trim()
-    $r = [pscustomobject]@{ Build = $build; Edition = $ed; Version = $name; Ende = $ende; TageSeitUpdate = $tage; WuDeaktiviert = [bool]($wu -and $wu.StartMode -eq 'Disabled') }
+    $r = [pscustomobject]@{ Build = $build; Edition = $ed; Version = $name; Ende = $ende; Esu = [bool]$esu; TageSeitUpdate = $tage; WuDeaktiviert = [bool]($wu -and $wu.StartMode -eq 'Disabled') }
     $Script:Cache.WinSupport = $r
     return $r
 }
@@ -1349,6 +1359,80 @@ function Get-TpmState {
 function Get-DefenderTamperState {
     try { $m = Get-MpComputerStatus -ErrorAction Stop; if ($null -eq $m.IsTamperProtected) { return $null }; return [bool]$m.IsTamperProtected } catch { return $null }
 }
+# Windows Recovery Environment (needed for "Reset this PC", automatic repair, safe mode): $true | $false | $null (unknown).
+# From the settings file and not from "reagentc /info", because its output depends on the language.
+function Get-RecoveryEnvironmentState {
+    try {
+        $x = New-Object System.Xml.XmlDocument; $x.Load((Join-Path $env:windir 'System32\Recovery\ReAgent.xml'))
+        $v = $x.SelectSingleNode('/WindowsRE/InstallState/@state')
+        if (-not $v) { return $null }
+        return ([string]$v.Value -eq '1')
+    } catch { return $null }
+}
+# Password for the automatic sign-in stored readable in the registry (the value itself is never read into a text or log)
+function Test-PlainAutoLogonPassword {
+    try {
+        $p = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop
+        return ([string]$p.AutoAdminLogon -eq '1' -and -not [string]::IsNullOrEmpty([string]$p.DefaultPassword))
+    } catch { return $false }
+}
+# Old network protocol SMB 1.0 (client or server) installed and active
+function Test-Smb1Active {
+    # The server part can be switched off separately (Set-SmbServerConfiguration), its driver then stays installed
+    $aus = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -ErrorAction SilentlyContinue).SMB1
+    foreach ($s in 'mrxsmb10', 'srv') {
+        if ($s -eq 'srv' -and $null -ne $aus -and [int]$aus -eq 0) { continue }
+        $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$s"
+        $v = Get-ItemProperty $k -ErrorAction SilentlyContinue
+        if ($v -and $null -ne $v.Start -and [int]$v.Start -ne 4 -and (Test-Path -LiteralPath "$env:windir\System32\drivers\$s.sys")) { return $true }
+    }
+    return $false
+}
+# A policy wins over the setting; with memory integrity Windows always enforces the driver block list.
+# Protection features switched off machine-wide: @{ SmartScreenAus; TreiberSperrlisteAus }
+function Get-ProtectionSwitches {
+    $ss = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -ErrorAction SilentlyContinue).SmartScreenEnabled
+    $sp = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -ErrorAction SilentlyContinue).EnableSmartScreen
+    $bl = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config' -ErrorAction SilentlyContinue).VulnerableDriverBlocklistEnable
+    [pscustomobject]@{ SmartScreenAus = $(if ($null -ne $sp) { [int]$sp -eq 0 } else { [string]$ss -eq 'Off' }); TreiberSperrlisteAus = ($null -ne $bl -and [int]$bl -eq 0 -and (Get-MemoryIntegrityState) -ne $true) }
+}
+# Backups WinTidy can recognize for the signed-in user: list of names (empty = none found). Programs that copy files elsewhere on
+# their own (NAS software, scripts) are not recognizable - therefore the hint never claims that there is no backup.
+function Get-BackupSigns {
+    $r = @()
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\FileHistory\Configuration\Config1.xml')) { $r += (T 'Windows File History') }
+    foreach ($od in @(@($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) | Where-Object { $_ } | Select-Object -Unique)) {
+        $doc = [string][Environment]::GetFolderPath('MyDocuments')
+        if ($doc -and $doc.StartsWith($od.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $r += (T 'OneDrive folder backup'); break }
+    }
+    foreach ($a in @(Get-InstalledApps)) { if ([string]$a.DisplayName -match $Script:BackupPrograms) { $r += ([string]$a.DisplayName).Trim() } }
+    return @($r | Select-Object -Unique)
+}
+$Script:BackupPrograms = '(?i)\b(Macrium Reflect|Veeam Agent|Acronis|Backblaze|Duplicati|Carbonite|IDrive|AOMEI Backupper|Todo Backup|Paragon (Backup|Hard Disk Manager)|Hasleo Backup|Arq|CrashPlan|Cobian|Personal Backup|SyncBack|FreeFileSync|Syncthing|Synology (Drive|Active Backup)|Active Backup for Business|QNAP|Hyper Backup|Backup4all|Ashampoo Backup|O&O DiskImage|UrBackup|Restic|KopiaUI|Livedrive|Nextcloud|Dropbox|Google Drive|pCloud|MEGAsync|Proton Drive)\b'
+# Large storage users in places people rarely look at: @{ Art; Name; Pfad; Bytes; Tipp }. Never deleted by WinTidy:
+# Linux disks and phone backups are personal data, the package caches have their own cleanup command.
+function Get-HiddenStorage([int64]$MinBytes) {
+    $r = New-Object System.Collections.Generic.List[object]
+    $add = { param($Art, $Name, $Pfad, $Bytes, $Tipp) if ([int64]$Bytes -ge $MinBytes) { $r.Add([pscustomobject]@{ Art = $Art; Name = $Name; Pfad = $Pfad; Bytes = [int64]$Bytes; Tipp = $Tipp }) } }
+    # Virtual disks of Linux (WSL) and Docker Desktop: they grow, but never shrink by themselves
+    $disks = @{}
+    foreach ($k in @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction SilentlyContinue)) {
+        $p = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
+        if (-not $p -or -not $p.BasePath) { continue }
+        $f = [IO.Path]::Combine((([string]$p.BasePath) -replace '^\\\\\?\\', ''), $(if ($p.VhdFileName) { [string]$p.VhdFileName } else { 'ext4.vhdx' }))
+        $disks[$f.ToLower()] = @{ Name = [string]$p.DistributionName; Pfad = $f }
+    }
+    foreach ($f in @((Join-Path $env:LOCALAPPDATA 'Docker\wsl\disk\docker_data.vhdx'), (Join-Path $env:LOCALAPPDATA 'Docker\wsl\data\ext4.vhdx'))) { if (-not $disks.ContainsKey($f.ToLower())) { $disks[$f.ToLower()] = @{ Name = 'Docker'; Pfad = $f } } }
+    foreach ($d in $disks.Values) { $i = Get-Item -LiteralPath $d.Pfad -Force -ErrorAction SilentlyContinue; if ($i) { & $add 'Linux' $d.Name $d.Pfad $i.Length $(if ($d.Name -match '(?i)docker') { 'docker system prune' } else { '' }) } }
+    foreach ($p in @((Join-Path $env:APPDATA 'Apple Computer\MobileSync\Backup'), (Join-Path $env:USERPROFILE 'Apple\MobileSync\Backup'))) { if (Test-Path -LiteralPath $p) { & $add 'Handy' 'iPhone/iPad' $p (Get-DirSize $p) '' } }
+    foreach ($c in @(
+            @('npm', (Join-Path $env:LOCALAPPDATA 'npm-cache'), 'npm cache clean --force'), @('pip', (Join-Path $env:LOCALAPPDATA 'pip\Cache'), 'pip cache purge')
+            @('NuGet', (Join-Path $env:USERPROFILE '.nuget\packages'), 'dotnet nuget locals all --clear'), @('Yarn', (Join-Path $env:LOCALAPPDATA 'Yarn\Cache'), 'yarn cache clean')
+            @('pnpm', (Join-Path $env:LOCALAPPDATA 'pnpm\store'), 'pnpm store prune'), @('Gradle', (Join-Path $env:USERPROFILE '.gradle\caches'), ''))) {
+        if (Test-Path -LiteralPath $c[1]) { & $add 'Paket' $c[0] $c[1] (Get-DirSize $c[1]) $c[2] }
+    }
+    return @($r | Sort-Object Bytes -Descending)
+}
 # Storage Sense (per user) and its policy: @{ Aktiv; DownloadsTage; PapierkorbTage; Richtlinie } or $null
 function Get-StorageSenseState {
     $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
@@ -1361,14 +1445,13 @@ function Get-StorageSenseState {
         return [pscustomobject]@{ Aktiv = ($p.'01' -eq 1); DownloadsTage = $dl; PapierkorbTage = $rb; Richtlinie = $pol }
     } catch { return $null }
 }
-# AI features: Copilot app, Recall, policies. Only reads.
+# AI features: Recall, policies (the Copilot app itself is on the Debloat page). Only reads.
 function Get-AiFeatureState {
-    $r = [pscustomobject]@{ CopilotApp = $false; CopilotRichtlinieAus = $false; RecallAktiv = $null; RecallRichtlinie = $null; DatenanalyseAus = $false }
-    try { $r.CopilotApp = [bool](Get-AppxPackage -Name 'Microsoft.Copilot' -ErrorAction Stop) } catch { }
+    $r = [pscustomobject]@{ CopilotRichtlinieAus = $false; RecallAktiv = $null; RecallRichtlinie = $null; DatenanalyseAus = $false }
     try { $r.CopilotRichtlinieAus = ((Get-ItemProperty 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' -ErrorAction Stop).TurnOffWindowsCopilot -eq 1) } catch { }
     try { $v = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -ErrorAction Stop).AllowRecallEnablement; if ($null -ne $v) { $r.RecallRichtlinie = [int]$v } } catch { }
     foreach ($h in 'HKLM', 'HKCU') { try { if ((Get-ItemProperty "${h}:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI" -ErrorAction Stop).DisableAIDataAnalysis -eq 1) { $r.DatenanalyseAus = $true } } catch { } }
-    if ($Script:IsAdmin) { try { $f = Get-WindowsOptionalFeature -Online -FeatureName Recall -ErrorAction Stop; $r.RecallAktiv = ([string]$f.State -eq 'Enabled') } catch { } }
+    if ($Script:IsAdmin) { try { $d = Invoke-ProcessLimited (Get-DismPath) '/Online /Get-FeatureInfo /FeatureName:Recall /English' 60; if ($d.ExitCode -eq 0 -and [string]$d.Ausgabe -match '(?m)^State\s*:\s*(\w+)') { $r.RecallAktiv = ($Matches[1] -eq 'Enabled') } } catch { } }
     return $r
 }
 
@@ -1763,9 +1846,9 @@ function Get-HardwarePoints {
         $pumpen = @($fans | Where-Object { $_.Name -match '(?i)pump|aio' })
         $cpuFan = @($fans | Where-Object { $_.Name -match '(?i)\bcpu\b' -and $_.Name -notmatch '(?i)pump|aio|opt' })
         $steht = $cpuFan.Count -and -not ($cpuFan | Where-Object { $_.Wert -ge 100 })
-        if ($steht -and $null -ne $cpuT -and $cpuT -ge 60) { P 'krit' ((T 'CPU fan reports 0 RPM although the processor is at {0:N0} °C – not connected or defective. Check in the BIOS') -f $cpuT) 'Lüfter' -Key 'cpu-fan-zero-hot' }
+        if ($steht -and $null -ne $cpuT -and $cpuT -ge 75) { P 'krit' ((T 'CPU fan reports 0 RPM although the processor is at {0:N0} °C – not connected or defective. Check in the BIOS') -f $cpuT) 'Lüfter' -Key 'cpu-fan-zero-hot' }
         elseif ($steht) { P '' (T 'CPU fan is currently stopped – with a cool processor this is often intended (fan stop at idle)') 'Lüfter' -Key 'cpu-fan-stopped' }
-        elseif (-not $laufend.Count -and $null -ne $cpuT -and $cpuT -ge 60) { P 'krit' (T 'No fan reports a speed although the processor is warm – check the fan connectors') 'Lüfter' -Key 'no-fan-speed' }
+        elseif (-not $laufend.Count -and $null -ne $cpuT -and $cpuT -ge 75) { P 'krit' (T 'No fan reports a speed although the processor is warm – check the fan connectors') 'Lüfter' -Key 'no-fan-speed' }
         if ($pumpen.Count -and -not ($pumpen | Where-Object { $_.Wert -ge 100 })) { P 'warn' (T 'The water cooling pump reports 0 RPM – either its speed cable is not connected or the pump has stopped. Check in the BIOS or in the cooling software') 'Lüfter' -Key 'pump-stopped' }
         if ($laufend.Count) { P 'ok' ((T 'Fans: ') + (($laufend | Sort-Object Wert -Descending | Select-Object -First 6 | ForEach-Object { (T '{0} {1:N0} RPM') -f $_.Name, $_.Wert }) -join ', ')) 'Lüfter' -Key 'fans-ok' }
         # Full speed with a cool processor: only control values whose fan is really spinning (same number #n)
@@ -2069,19 +2152,27 @@ function Invoke-CleanMgr([string[]]$Categories) {
     if (-not $set.Count) { throw (T 'No matching cleanup categories found') }
     try {
         $p = Start-Process "$env:windir\System32\cleanmgr.exe" -ArgumentList '/sagerun:4711' -PassThru -WindowStyle Minimized
-        if (-not $p.WaitForExit(3600000)) { throw (T 'Timeout (60 min.)') }
+        if (-not $p.WaitForExit(3600000)) { Stop-OwnProcessTree $p; throw (T 'Timeout (60 min.)') }
     } finally { foreach ($c in $set) { Remove-ItemProperty "$root\$c" -Name StateFlags4711 -ErrorAction SilentlyContinue } }
     return $set.Count
 }
 
+# Remembers why a check was skipped (Grund: aktiv | zeit | fehler). SYS-SKIPPED shows it at the end, so that "nothing found" never
+# hides "not checked".
+function Set-NotChecked([string]$RegelId, [string]$Grund, [string]$Code = '', [int]$TimeoutSec = 0) {
+    if (-not $Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft = @{} }
+    $Script:Cache.NichtGeprueft[$RegelId] = [pscustomobject]@{ Grund = $Grund; Code = $Code; Minuten = [int][math]::Ceiling($TimeoutSec / 60) }
+}
+function Get-NotChecked([string]$RegelId) { if ($Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft[$RegelId] } }
+
 function Get-DismPath { "$env:windir\System32\dism.exe" }
 # Does Windows recommend a cleanup of the component store? Returns @{ Empfohlen; BackupsBytes } or $null if it could not be
-# checked; the reason is then in $Script:Cache.NichtGeprueft['CLN-WINSXS'] (Grund: aktiv | zeit | fehler) for CLN-WINSXS-INFO.
+# checked; the reason is then remembered for SYS-SKIPPED (Set-NotChecked).
 # The analysis takes minutes and heats up the CPU: only every 7 days (or with -Deep). Only a valid result is stored. Format 2 =
 # written since 1.17; older files are ignored, because they also stored failed analyses as "not recommended".
 function Get-WinSxSAnalysis([int]$TimeoutSec = 180) {
     if ($Script:Cache.ContainsKey('WinSxS')) { return $Script:Cache.WinSxS }
-    if ($Script:Cache.NichtGeprueft -and $Script:Cache.NichtGeprueft['CLN-WINSXS']) { return $null }
+    if (Get-NotChecked 'CLN-WINSXS') { return $null }
     $cacheFile = Join-Path $Script:DataDir 'winsxs-analyse.json'
     if (-not $Deep -and (Test-Path -LiteralPath $cacheFile)) {
         try {
@@ -2106,9 +2197,79 @@ function Get-WinSxSAnalysis([int]$TimeoutSec = 180) {
         }
         else { $grund = 'fehler'; if ($d) { $code = [string]$d.ExitCode } }
     }
-    if (-not $Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft = @{} }
-    $Script:Cache.NichtGeprueft['CLN-WINSXS'] = [pscustomobject]@{ Grund = $grund; Code = $code; Minuten = [int][math]::Ceiling($TimeoutSec / 60) }
+    Set-NotChecked 'CLN-WINSXS' $grund $code $TimeoutSec
     return $null
+}
+
+# Runs a DISM repair or cleanup that may take long. The limit is only a safety net against waiting forever.
+function Invoke-DismAction([string]$Argumente, [int]$TimeoutSec = 7200) {
+    $d = Invoke-ProcessLimited (Get-DismPath) ($Argumente + ' /NoRestart') $TimeoutSec
+    if ($d.Zeitlimit) { throw (T 'Windows did not finish within {0} minutes - restart the PC and try again' ([int]($TimeoutSec / 60))) }
+    # 3010 = done, a restart completes it
+    if ($d.ExitCode -notin 0, 3010) { throw (T 'Windows could not finish this right now - please try again later (DISM code {0})' $d.ExitCode) }
+}
+# State of the component store as Windows last recorded it (takes seconds): Healthy | Repairable | NonRepairable, $null = not checked
+function Get-ComponentStoreHealth([int]$TimeoutSec = 120) {
+    $aktiv = $false; try { $aktiv = [bool](Test-ServicingBusy) } catch { }
+    if ($aktiv) { Set-NotChecked 'SYS-INTEGRITY' 'aktiv'; return $null }
+    $d = $null; $code = ''
+    try { $d = Invoke-ProcessLimited (Get-DismPath) '/Online /Cleanup-Image /CheckHealth /English' $TimeoutSec } catch { $code = $_.Exception.Message }
+    if ($d -and $d.Zeitlimit) { Set-NotChecked 'SYS-INTEGRITY' 'zeit' '' $TimeoutSec; return $null }
+    if ($d -and $d.ExitCode -eq 0) {
+        switch -Regex ([string]$d.Ausgabe) {
+            'No component store corruption detected' { return 'Healthy' }
+            'component store is repairable' { return 'Repairable' }
+            'component store cannot be repaired' { return 'NonRepairable' }
+        }
+    }
+    if ($d) { $code = [string]$d.ExitCode }
+    Set-NotChecked 'SYS-INTEGRITY' 'fehler' $code
+    return $null
+}
+# File system check of one drive while it is in use. Returns the result as text ('NoErrorsFound' = fine), $null = not finished.
+# As a job, because the cmdlet itself knows no time limit and cannot be cancelled.
+function Get-VolumeScanResult([string]$Laufwerk, [int]$TimeoutSec = 1800) {
+    $j = Repair-Volume -DriveLetter $Laufwerk -Scan -AsJob -ErrorAction Stop
+    try {
+        $uhr = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($j.State -in 'NotStarted', 'Running') { if ($uhr.Elapsed.TotalSeconds -ge $TimeoutSec) { return $null }; $null = Wait-Job -Job $j -Timeout 1 }
+        return [string](Receive-Job -Job $j -ErrorAction Stop | Select-Object -Last 1)
+    } finally { Stop-Job -Job $j -ErrorAction SilentlyContinue; Remove-Job -Job $j -Force -ErrorAction SilentlyContinue }
+}
+# Drives whose file system Windows itself has marked as damaged (no scan, only reads the state)
+function Get-DamagedVolumes {
+    $txt = @{ '53261' = 'Scan'; '53262' = 'SpotFix'; '53263' = 'FullRepair' }
+    try {
+        foreach ($v in @(Get-CimInstance -Namespace root/microsoft/windows/storage -ClassName MSFT_Volume -OperationTimeoutSec 20 -ErrorAction Stop | Where-Object { $_.DriveLetter })) {
+            foreach ($o in @($v.OperationalStatus)) { if ($txt.ContainsKey([string]$o)) { [pscustomobject]@{ LW = [string]$v.DriveLetter; Zustand = $txt[[string]$o] }; break } }
+        }
+    } catch { }
+}
+# Programs with an update in the winget source: @{ Id; Name; Alt; Neu }. $null = could not be checked (Set-NotChecked).
+function Get-WingetUpgrades([int]$TimeoutSec = 180) {
+    $wg = Get-WingetPath; if (-not $wg) { return @() }
+    $d = $null; $code = ''
+    try { $d = Invoke-ProcessLimited $wg 'upgrade --source winget --disable-interactivity --accept-source-agreements' $TimeoutSec ([System.Text.Encoding]::UTF8) } catch { $code = $_.Exception.Message }
+    if (-not $d) { Set-NotChecked 'APP-UPDATES' 'fehler' $code; return $null }
+    if ($d.Zeitlimit) { Set-NotChecked 'APP-UPDATES' 'zeit' '' $TimeoutSec; return $null }
+    # Progress animations end with a carriage return: only the text after the last one counts
+    $z = @([string]$d.Ausgabe -split "`r?`n" | ForEach-Object { ($_ -split "`r")[-1] })
+    $kopf = $z | Where-Object { $_ -match '^\s*Name\s+I[dD]\s+' } | Select-Object -First 1
+    if (-not $kopf) {
+        # 0 and these two codes (no update applicable, no matching package) mean "everything is up to date"
+        if ($d.ExitCode -notin 0, -1978335189, -1978335212) { Set-NotChecked 'APP-UPDATES' 'fehler' ('0x{0:X8}' -f [int]$d.ExitCode); return $null }
+        return @()
+    }
+    $iId = $kopf.IndexOf(($kopf -split '\s+' | Where-Object { $_ -match '^I[dD]$' })[0]); $iVer = $kopf.IndexOf('Version')
+    $res = @()
+    for ($k = [array]::IndexOf($z, $kopf) + 2; $k -lt $z.Count; $k++) {
+        $l = $z[$k]; if ($l -notmatch '\S' -or $l.Length -le $iVer) { break }
+        $id = $l.Substring($iId, $iVer - $iId).Trim(); if ($id -notmatch '^[^\s]+\.[^\s]+$') { break }
+        if ($id -match ([string][char]0x2026 + '|\.\.\.$')) { continue }   # ID shortened by winget - not unique
+        $ver = @($l.Substring($iVer).Trim() -split '\s+')
+        $res += [pscustomobject]@{ Id = $id; Name = $l.Substring(0, $iId).Trim(); Alt = $ver[0]; Neu = $(if ($ver.Count -ge 2) { $ver[1] } else { '' }) }
+    }
+    return $res
 }
 
 # =============================================================================
@@ -2161,7 +2322,7 @@ $Script:Rules = @(
             # cleanmgr sometimes leaves the Delivery Optimization cache and driver watchdog dumps behind
             if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) { try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop } catch { } }
             $lkr = "$env:windir\LiveKernelReports"
-            if (Test-Path $lkr) { Get-ChildItem $lkr -Recurse -File -Filter '*.dmp' -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $lkr) { Get-ChildItem $lkr -Recurse -File -Filter '*.dmp' -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-[int]$Script:Cfg.SystemDumpKeepDays) } | Remove-Item -Force -ErrorAction SilentlyContinue }
             (T 'Categories: {0}' $n)
         }
     }
@@ -2193,7 +2354,7 @@ $Script:Rules = @(
     [pscustomobject]@{ Id = 'CLN-WINSXS'; Kategorie = 'Speicher'; Titel = (T 'Clean up the Windows component store (WinSxS)'); Risiko = 'Niedrig'; Wirkung = 'Speicher'; Admin = $true; Standard = $true; Dauer = (T '5–30 minutes')
         Warum = (T 'Superseded components from updates stay in WinSxS. DISM removes them when Windows itself recommends a cleanup (without /ResetBase). Superseded components are removed immediately; the current update remains uninstallable. The analysis runs at most every 7 days (always with -Deep).')
         Detect = {
-            # Never with a pending restart. $null = could not be checked (shown by CLN-WINSXS-INFO)
+            # Never with a pending restart. $null = could not be checked (shown by SYS-SKIPPED)
             if (Test-RebootPending) { return }
             $w = Get-WinSxSAnalysis
             if (-not $w) { return }
@@ -2204,23 +2365,7 @@ $Script:Rules = @(
             }
             if ($w.Empfohlen -and -not $kuerzlich) { New-Item2 ((T 'Component cleanup recommended (backups/disabled features: {0}; Windows decides how much of it is freed)') -f (Fmt-Bytes $w.BackupsBytes)) 0 $null $null 'component-cleanup' }
         }
-        Fix = { param($it) $null = & (Get-DismPath) /Online /Cleanup-Image /StartComponentCleanup /English 2>&1; if ($LASTEXITCODE -ne 0) { throw ((T 'Windows could not run the cleanup right now – try again later (DISM code {0})') -f $LASTEXITCODE) }; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
-    }
-
-    # Directly after CLN-WINSXS: says why its analysis was skipped (info only, no fix, no effect on the score)
-    [pscustomobject]@{ Id = 'CLN-WINSXS-INFO'; Kategorie = 'Speicher'; Titel = (T 'Component store (WinSxS) could not be checked (only shown)'); Risiko = 'Info'; Wirkung = 'Speicher'; Admin = $true; Standard = $true
-        Warum = (T 'WinTidy asks Windows (DISM) whether a cleanup of the component store is worthwhile. While Windows is installing updates, DISM would only wait, so the analysis is skipped; if it takes too long, it is stopped. Nothing was changed, the next check tries again.')
-        Detect = {
-            $n = if ($Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft['CLN-WINSXS'] } else { $null }
-            if (-not $n) { return }
-            $txt = switch ($n.Grund) {
-                'aktiv' { (T 'Skipped: Windows is installing updates right now. Please check again when Windows is done.') }
-                'zeit' { (T 'Skipped: the analysis was not finished after {0} minutes and was stopped. Windows is probably busy, please check again later.' $n.Minuten) }
-                default { (T 'Skipped: the Windows analysis failed (DISM: {0}). Please check again later.' $n.Code) }
-            }
-            New-Item2 $txt 0 @{ Stufe = '' } $null 'component-store-skipped'
-        }
-        Fix = $null
+        Fix = { param($it) Invoke-DismAction '/Online /Cleanup-Image /StartComponentCleanup /English'; Remove-Item -LiteralPath (Join-Path $Script:DataDir 'winsxs-analyse.json') -ErrorAction SilentlyContinue; (T 'DISM successful') }
     }
 
     [pscustomobject]@{ Id = 'CLN-DUMPS'; Kategorie = 'Speicher'; Titel = (T 'Crash dumps of programs'); Risiko = 'Niedrig'; Wirkung = 'Speicher'; Admin = $false; Standard = $true
@@ -2261,6 +2406,23 @@ $Script:Rules = @(
             }
             if ($st.AltDownloadsBytes -ge 500MB) {
                 New-Item2 (T 'Downloads: {0} files older than {1} days take up {2}. If you no longer need them, delete them yourself - Windows Storage Sense (Settings > System > Storage) can also do this automatically.' $st.AltDownloads ([int]$Script:Cfg.DownloadsOldDays) (Fmt-Bytes $st.AltDownloadsBytes)) 0 @{ Stufe = ''; Anzahl = $st.AltDownloads; Bytes = [int64]$st.AltDownloadsBytes }
+            }
+        }
+        Fix = $null
+    }
+
+    [pscustomobject]@{ Id = 'CLN-HIDDENBIG'; Kategorie = 'Speicher'; Titel = (T 'Large storage users in hidden places (only shown)'); Risiko = 'Info'; Wirkung = 'Speicher'; Admin = $false; Standard = $true
+        Warum = (T 'Linux and Docker disks, phone backups and the package caches of developer tools often take up tens of GB in folders nobody looks into. WinTidy never deletes them: a phone backup or Linux disk can hold the only copy of your data, and the caches are cleaned best with their own command. Shown from HiddenStorageMinMB.')
+        Detect = {
+            if (-not (Test-DebloatUserHive)) { return }
+            foreach ($h in @(Get-HiddenStorage ([int64]$Script:Cfg.HiddenStorageMinMB * 1MB))) {
+                $txt = switch ($h.Art) {
+                    'Linux' { (T 'The virtual disk of {0} takes up {1}. It grows with use, but does not shrink by itself when files in it are deleted' $h.Name (Fmt-Bytes $h.Bytes)) }
+                    'Handy' { (T 'Phone backups ({0}) take up {1}. You can delete backups of old devices in iTunes or the "Apple Devices" app' $h.Name (Fmt-Bytes $h.Bytes)) }
+                    default { (T 'The package cache of {0} takes up {1}. Packages are downloaded again when needed' $h.Name (Fmt-Bytes $h.Bytes)) }
+                }
+                if ($h.Tipp) { $txt += (T ' - clean up with: {0}' $h.Tipp) }
+                New-Item2 $txt 0 @{ Stufe = ''; Bytes = $h.Bytes } $h.Pfad
             }
         }
         Fix = $null
@@ -2350,7 +2512,7 @@ $Script:Rules = @(
                 }
             }
         }
-        Fix = { param($it) $null = & pnputil.exe /delete-driver $it.Data 2>&1; if ($LASTEXITCODE -ne 0) { throw (T 'SKIP:Still in use – Windows keeps this driver') }; (T 'removed') }
+        Fix = { param($it) $d = Invoke-ProcessLimited "$env:windir\System32\pnputil.exe" ('/delete-driver "{0}"' -f $it.Data) 300; if ($d.Zeitlimit) { throw (T 'Windows did not finish within {0} minutes - restart the PC and try again' 5) }; if ($d.ExitCode -ne 0) { throw (T 'SKIP:Still in use – Windows keeps this driver') }; (T 'removed') }
     }
 
     [pscustomobject]@{ Id = 'CLN-ORPHANDIR'; Kategorie = 'Speicher'; Titel = (T 'Folders without a matching installed program'); Risiko = 'Hoch'; Wirkung = 'Speicher/Hygiene'; Admin = $false; Standard = $false; Umkehrbar = $true
@@ -2446,28 +2608,6 @@ $Script:Rules = @(
             }
             (T 'removed')
         }
-    }
-
-    [pscustomobject]@{ Id = 'STA-APPROVED-ORPHAN'; Kategorie = 'Autostart'; Titel = (T 'Orphaned startup state values'); Risiko = 'Niedrig'; Wirkung = 'Hygiene'; Admin = $true; Standard = $true; Umkehrbar = $true
-        Warum = (T 'Task Manager remembers on/off states even for programs removed long ago.')
-        Detect = {
-            $pairs = @(
-                @{ SA = "$Script:SA_HKCU\Run"; Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' },
-                @{ SA = "$Script:SA_HKLM\Run"; Run = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' },
-                @{ SA = "$Script:SA_HKLM\Run32"; Run = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' },
-                @{ SA = "$Script:SA_HKCU\StartupFolder"; Dir = [Environment]::GetFolderPath('Startup') },
-                @{ SA = "$Script:SA_HKLM\StartupFolder"; Dir = [Environment]::GetFolderPath('CommonStartup') }
-            )
-            foreach ($p in $pairs) {
-                $exist = if ($p.Run) { @((Get-ItemProperty $p.Run -ErrorAction SilentlyContinue).PSObject.Properties.Name) } else { @(Get-ChildItem -LiteralPath $p.Dir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) }
-                $sa = Get-ItemProperty $p.SA -ErrorAction SilentlyContinue
-                if (-not $sa) { continue }
-                foreach ($n in ($sa.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' } | Select-Object -ExpandProperty Name)) {
-                    if ($exist -notcontains $n) { New-Item2 ((T 'Leftover of {0}') -f $n) 0 @{ Key = $p.SA; Name = $n } }
-                }
-            }
-        }
-        Fix = { param($it) Set-RegValueWithUndo 'STA-APPROVED-ORPHAN' $it.Data.Name $it.Data.Key $it.Data.Name $null '' -Remove; (T 'removed') }
     }
 
     [pscustomobject]@{ Id = 'STA-HEAVY'; Kategorie = 'Autostart'; Titel = (T 'Review active startup programs (measured startup delays first)'); Risiko = 'Mittel'; Wirkung = 'Startzeit'; Admin = $true; Standard = $true; Umkehrbar = $true
@@ -2604,23 +2744,14 @@ $Script:Rules = @(
         Warum = (T 'Outdated software is the most common entry point for attacks. Updates are installed one by one via winget, programs from WingetExclude never automatically. Running programs may be closed in the process.')
         Detect = {
             $ctx = $Script:LastContext; if ($ctx -and $ctx.AnderesKonto) { return }   # per-user installations would be invisible
-            $wg = Get-WingetPath; if (-not $wg) { return }
-            $z = @(& $wg upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null | ForEach-Object { ($_ -split "`r")[-1] })
-            $kopf = $z | Where-Object { $_ -match '^\s*Name\s+I[dD]\s+' } | Select-Object -First 1
-            if (-not $kopf) { return }
-            $iId = $kopf.IndexOf(($kopf -split '\s+' | Where-Object { $_ -match '^I[dD]$' })[0]); $iVer = $kopf.IndexOf('Version')
-            for ($k = [array]::IndexOf($z, $kopf) + 2; $k -lt $z.Count; $k++) {
-                $l = $z[$k]; if ($l -notmatch '\S' -or $l.Length -le $iVer) { break }
-                $id = $l.Substring($iId, $iVer - $iId).Trim(); if ($id -notmatch '^[^\s]+\.[^\s]+$') { break }
-                if ($id -match '…|\.\.\.$') { continue }   # ID shortened by winget - not unique
-                $name = $l.Substring(0, $iId).Trim()
-                if ($Script:Cfg.WingetExclude | Where-Object { $name -like "*$_*" -or $id -like "*$_*" }) { continue }
-                $ver = ($l.Substring($iVer).Trim() -split '\s+')
-                New-Item2 ("{0}{1}" -f $name, $(if ($ver.Count -ge 2) { " ($($ver[0]) → $($ver[1]))" } else { '' })) 0 $id
+            foreach ($u in @(Get-WingetUpgrades | Where-Object { $_ })) {
+                if ($Script:Cfg.WingetExclude | Where-Object { $u.Name -like "*$_*" -or $u.Id -like "*$_*" }) { continue }
+                New-Item2 ("{0}{1}" -f $u.Name, $(if ($u.Neu) { " ($($u.Alt) → $($u.Neu))" } else { '' })) 0 $u.Id
             }
         }
         Fix = { param($it)
             $wg = Get-WingetPath; if (-not $wg) { throw (T 'winget not found') }
+            # No time limit: an installer that is stopped halfway would leave a broken program behind
             $null = & $wg upgrade --id $it.Data --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
             if ($LASTEXITCODE -ne 0) { throw ((T 'The update did not work – please try again later or update the program yourself (winget code {0})') -f $LASTEXITCODE) }
             (T 'updated')
@@ -2642,7 +2773,7 @@ $Script:Rules = @(
                 New-Item2 ((T '{0} old entries: {1} (e.g. {2})') -f $grp.Count, (Get-DeviceClassName $grp.Name), $bsp) 0 @($grp.Group | Select-Object -ExpandProperty InstanceId) $null ('class-' + $grp.Name)
             }
         }
-        Fix = { param($it) $ok = 0; $f = 0; foreach ($id in $it.Data) { & pnputil.exe /remove-device "$id" 2>&1 | Out-Null; if ($LASTEXITCODE -eq 0) { $ok++ } else { $f++ } }; (T '{0} removed, {1} not' $ok $f) }
+        Fix = { param($it) $ok = 0; $f = 0; foreach ($id in $it.Data) { $d = Invoke-ProcessLimited "$env:windir\System32\pnputil.exe" ('/remove-device "{0}"' -f $id) 120; if ($d.ExitCode -eq 0) { $ok++ } else { $f++ } }; (T '{0} removed, {1} not' $ok $f) }
     }
 
     [pscustomobject]@{ Id = 'SYS-SHADOW'; Kategorie = 'System'; Titel = (T 'Too little space for restore points'); Risiko = 'Niedrig'; Wirkung = 'Sicherheit'; Admin = $true; Standard = $true
@@ -2655,7 +2786,7 @@ $Script:Rules = @(
                 if ($pct -lt $Script:Cfg.ShadowStorageMinPercent) { New-Item2 ((T 'Drive {0}: only {1} ({2:N1} %) for restore points') -f $v.DriveLetter, (Fmt-Bytes $s.MaxSpace), $pct) 0 $v.DriveLetter }
             }
         }
-        Fix = { param($it) $o = & vssadmin.exe resize shadowstorage /for=$($it.Data) /on=$($it.Data) /maxsize=$($Script:Cfg.ShadowStorageTarget) 2>&1; if ($LASTEXITCODE -ne 0) { throw ($o | Out-String) }; (T 'set to {0}' ($Script:Cfg.ShadowStorageTarget)) }
+        Fix = { param($it) $d = Invoke-ProcessLimited "$env:windir\System32\vssadmin.exe" ('resize shadowstorage /for={0} /on={0} /maxsize={1}' -f $it.Data, $Script:Cfg.ShadowStorageTarget) 300; if ($d.ExitCode -ne 0) { throw (($d.Ausgabe + ' ' + $d.Fehlerausgabe).Trim()) }; (T 'set to {0}' ($Script:Cfg.ShadowStorageTarget)) }
     }
 
     [pscustomobject]@{ Id = 'SYS-TRIM'; Kategorie = 'System'; Titel = (T 'SSD TRIM turned off'); Risiko = 'Niedrig'; Wirkung = 'Leistung'; Admin = $true; Standard = $true; Umkehrbar = $true
@@ -2668,8 +2799,8 @@ $Script:Rules = @(
             if ($dd -eq 1) { New-Item2 (T 'TRIM is turned off in Windows – the SSD gets slower over time') 0 'an' }
         }
         Fix = { param($it)
-            if ($it.Data -eq 'an') { Set-RegValueWithUndo 'SYS-TRIM' 'TRIM' 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'DisableDeleteNotification' 0 'DWord'; foreach ($v in @(Get-VolumeInfo | Where-Object { $_.Medium -eq 'SSD' -and $_.FS -eq 'NTFS' })) { try { Optimize-Volume -DriveLetter $v.LW -ReTrim -ErrorAction Stop } catch { } }; return (T 'TRIM turned on') }
-            Optimize-Volume -DriveLetter $it.Data -ReTrim -ErrorAction Stop; (T 'TRIM run')
+            Set-RegValueWithUndo 'SYS-TRIM' 'TRIM' 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'DisableDeleteNotification' 0 'DWord'; foreach ($v in @(Get-VolumeInfo | Where-Object { $_.Medium -eq 'SSD' -and $_.FS -eq 'NTFS' })) { try { Optimize-Volume -DriveLetter $v.LW -ReTrim -ErrorAction Stop } catch { } }
+            (T 'TRIM turned on')
         }
     }
 
@@ -2681,6 +2812,7 @@ $Script:Rules = @(
             $i = $t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
             # Aborts (0x8007042B) are normal if you work during maintenance - it only matters if it has not run for a long time
             if ($t.State -eq 'Disabled') { New-Item2 (T 'Windows drive maintenance is turned off (task ScheduledDefrag disabled)') 0 'aus'; return }
+            if (-not $i) { return }   # unknown is not "has not run"
             if (-not $i.LastRunTime -or $i.LastRunTime.Year -lt 2000 -or $i.LastRunTime -lt (Get-Date).AddDays(-14)) { New-Item2 ((T 'Windows drive maintenance has not run for more than 14 days{0}') -f $(if ($i.LastRunTime -and $i.LastRunTime.Year -ge 2000) { (T ' (last {0:yyyy-MM-dd})') -f $i.LastRunTime } else { '' })) 0 $null }
         }
         Fix = { param($it)
@@ -2707,21 +2839,34 @@ $Script:Rules = @(
     [pscustomobject]@{ Id = 'SYS-INTEGRITY'; Kategorie = 'System'; Titel = (T 'Check/repair system files and the component store'); Risiko = 'Niedrig'; Wirkung = 'Stabilitaet'; Admin = $true; Standard = $true; Dauer = (T '10–30 minutes')
         Warum = (T 'DISM checks the component store, SFC the system files. With -Deep the repair is always offered, otherwise only when damage is reported.')
         Detect = {
-            $h = $null; try { $h = (Repair-WindowsImage -Online -CheckHealth -ErrorAction Stop).ImageHealthState } catch { }
+            $h = Get-ComponentStoreHealth
             if ($h -and "$h" -ne 'Healthy') { New-Item2 (T 'Component store: {0}' $h) 0 'dism' }
             if ($Deep -or ($h -and "$h" -ne 'Healthy')) { New-Item2 (T 'SFC /scannow (check and repair system files, about 10 min.)') 0 'sfc' }
         }
         Fix = { param($it)
-            if ($it.Data -eq 'dism') { $r = Repair-WindowsImage -Online -RestoreHealth -ErrorAction Stop; return (T 'State: {0}' ($r.ImageHealthState)) }
-            $alt = [Console]::OutputEncoding
-            try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; $o = & sfc.exe /scannow 2>&1 } finally { [Console]::OutputEncoding = $alt }
+            if ($it.Data -eq 'dism') { Invoke-DismAction '/Online /Cleanup-Image /RestoreHealth /English'; $h = Get-ComponentStoreHealth; if ($Script:Cache.NichtGeprueft) { $Script:Cache.NichtGeprueft.Remove('SYS-INTEGRITY') }; return $(if ($h) { (T 'State: {0}' $h) } else { (T 'DISM successful') }) }
+            $d = Invoke-ProcessLimited "$env:windir\System32\sfc.exe" '/scannow' 7200 ([System.Text.Encoding]::Unicode)
+            if ($d.Zeitlimit) { throw (T 'Windows did not finish within {0} minutes - restart the PC and try again' 120) }
+            $o = [string]$d.Ausgabe -split "`r?`n"
             (($o | ForEach-Object { "$_" -replace "`0", '' } | Where-Object { $_ -match '\S' -and $_ -notmatch '%' }) | Select-Object -Last 2) -join ' '
         }
     }
 
-    [pscustomobject]@{ Id = 'SYS-FSCHECK'; Kategorie = 'System'; Titel = (T 'File system check (online, only with -Deep)'); Risiko = 'Info'; Wirkung = 'Stabilitaet'; Admin = $true; Standard = $true
-        Warum = (T 'Checks NTFS volumes for errors while running. If something is found: chkdsk X: /spotfix or /f at the next start.')
-        Detect = { if (-not $Deep) { return }; foreach ($v in (Get-VolumeInfo | Where-Object FS -eq 'NTFS')) { $r = $null; try { $r = Repair-Volume -DriveLetter $v.LW -Scan -ErrorAction Stop } catch { $r = (T 'Error: {0}' ($_.Exception.Message)) }; if ("$r" -ne 'NoErrorsFound') { New-Item2 ("{0}: {1}" -f $v.LW, $r) 0 $null } } }
+    [pscustomobject]@{ Id = 'SYS-FSCHECK'; Kategorie = 'System'; Titel = (T 'File system errors on the drives'); Risiko = 'Info'; Wirkung = 'Stabilitaet'; Admin = $true; Standard = $true
+        Warum = (T 'Windows itself remembers when it finds errors in the file system of a drive. WinTidy shows this mark. With -Deep every NTFS drive is also checked completely while running (can take a while). Repair it with chkdsk X: /spotfix or chkdsk X: /f at the next start - back up important files first, errors can be the first sign of a failing drive.')
+        Detect = {
+            $gemeldet = @{}
+            foreach ($d in @(Get-DamagedVolumes)) {
+                $gemeldet[$d.LW] = $true
+                New-Item2 ((T 'Drive {0}: Windows has found errors in the file system. Back up important files and then run "chkdsk {0}: {1}" as administrator') -f $d.LW, $(switch ($d.Zustand) { 'Scan' { '/scan' } 'SpotFix' { '/spotfix' } default { '/f' } })) 0 @{ Stufe = 'warn' } $null ('volume-' + $d.LW)
+            }
+            if (-not $Deep) { return }
+            foreach ($v in (Get-VolumeInfo | Where-Object { $_.FS -eq 'NTFS' -and -not $gemeldet.ContainsKey([string]$_.LW) })) {
+                $r = $null; try { $r = Get-VolumeScanResult $v.LW } catch { Set-NotChecked 'SYS-FSCHECK' 'fehler' $_.Exception.Message; continue }
+                if ($null -eq $r) { Set-NotChecked 'SYS-FSCHECK' 'zeit' '' 1800; continue }
+                if ($r -ne 'NoErrorsFound') { New-Item2 ("{0}: {1}" -f $v.LW, $r) 0 @{ Stufe = 'warn' } $null ('scan-' + $v.LW) }
+            }
+        }
         Fix = $null
     }
 
@@ -2759,7 +2904,10 @@ $Script:Rules = @(
         Warum = (T 'Windows support and updates, Secure Boot, antivirus, firewall, UAC, BIOS age and too broad antivirus exclusions. Another active antivirus or firewall is taken into account.')
         Detect = {
             $wi = Get-WindowsSupportInfo
-            if ($wi.Ende -and $wi.Ende -lt (Get-Date)) { New-Item2 ((T 'This Windows version ({0}) has not received security updates since {1:yyyy-MM-dd} – please update to the current version via Settings > Windows Update') -f $wi.Version, $wi.Ende) 0 @{ Stufe = 'krit' } $null 'winsupport-end' }
+            if ($wi.Ende -and $wi.Ende -lt (Get-Date)) {
+                if ($wi.Build -eq '19045' -and -not $wi.Esu) { New-Item2 ((T 'This Windows version ({0}) has not received security updates since {1:yyyy-MM-dd}. Update to Windows 11, or enroll in the Extended Security Updates under Settings > Windows Update (free for private PCs until {2})') -f $wi.Version, $wi.Ende, [string]$Script:Cfg.WindowsEsuEnd) 0 @{ Stufe = 'krit' } $null 'winsupport-end' }
+                else { New-Item2 ((T 'This Windows version ({0}) has not received security updates since {1:yyyy-MM-dd} – please update to the current version via Settings > Windows Update') -f $wi.Version, $wi.Ende) 0 @{ Stufe = 'krit' } $null 'winsupport-end' }
+            }
             elseif ($wi.Ende -and $wi.Ende -lt (Get-Date).AddDays(60)) { New-Item2 ((T 'This Windows version ({0}) only receives security updates until {1:yyyy-MM-dd} – update to the current version soon') -f $wi.Version, $wi.Ende) 0 @{ Stufe = 'warn' } $null 'winsupport-soon' }
             if ($wi.WuDeaktiviert) { New-Item2 (T 'Windows Update is turned off – the PC receives no security updates') 0 @{ Stufe = 'krit' } $null 'winupdate-off' }
             elseif ($null -ne $wi.TageSeitUpdate -and $wi.TageSeitUpdate -gt 40) { New-Item2 ((T 'No Windows updates have been installed for {0} days – check Settings > Windows Update') -f $wi.TageSeitUpdate) 0 @{ Stufe = 'warn' } $null 'winupdate-old' }
@@ -2775,7 +2923,10 @@ $Script:Rules = @(
             if (-not $avFremd.Count) {
                 try {
                     $m = Get-MpComputerStatus -ErrorAction Stop
-                    if (-not $m.RealTimeProtectionEnabled) { New-Item2 (T 'The antivirus (Microsoft Defender) is turned off and no other antivirus is active') 0 @{ Stufe = 'krit' } $null 'antivirus-off' }
+                    if (-not $m.RealTimeProtectionEnabled) {
+                        $pol = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -ErrorAction SilentlyContinue).DisableAntiSpyware -eq 1 -or (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection' -ErrorAction SilentlyContinue).DisableRealtimeMonitoring -eq 1
+                        New-Item2 $(if ($pol) { (T 'The antivirus was turned off via policy (often by tuning programs) and no other antivirus is active') } else { (T 'The antivirus (Microsoft Defender) is turned off and no other antivirus is active') }) 0 @{ Stufe = 'krit' } $null 'antivirus-off'
+                    }
                     elseif ($m.AntivirusSignatureLastUpdated -lt (Get-Date).AddDays(-7)) { New-Item2 ((T 'The antivirus signatures are older than 7 days (as of {0:yyyy-MM-dd})') -f $m.AntivirusSignatureLastUpdated) 0 @{ Stufe = 'warn' } $null 'antivirus-signatures' }
                 } catch { }
             }
@@ -2784,8 +2935,10 @@ $Script:Rules = @(
                 try { Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled } | ForEach-Object { New-Item2 ((T 'The Windows Firewall is turned off for {0}. Turn it on under Settings > Privacy & security > Windows Security > Firewall') -f $(if ($pn.ContainsKey([string]$_.Name)) { $pn[[string]$_.Name] } else { $_.Name })) 0 @{ Stufe = 'warn' } $null ('firewall-' + ([string]$_.Name).ToLower()) } } catch { }
             }
             if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue).EnableLUA -eq 0) { New-Item2 (T 'User Account Control (confirmation for changes to the system) is turned off') 0 @{ Stufe = 'warn' } $null 'uac-off' }
+            if (Test-PlainAutoLogonPassword) { New-Item2 (T 'The password for the automatic sign-in is stored readable in the registry - every program and every user of this PC can read it. Turn the automatic sign-in off, or set it up again with Microsoft''s "Autologon" tool, which stores the password encrypted') 0 @{ Stufe = 'warn' } $null 'autologon-password' }
+            if (Test-Smb1Active) { New-Item2 (T 'The outdated network protocol SMB 1.0 is active (the ransomware WannaCry spread through it). Turn it off under "Turn Windows features on or off", unless a very old NAS or printer still needs it') 0 @{ Stufe = 'warn' } $null 'smb1-active' }
             $b = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
-            if ($b.ReleaseDate -and $b.ReleaseDate -lt (Get-Date).AddYears(-2)) { New-Item2 ((T 'The basic software of the motherboard (BIOS) dates from {0:yyyy-MM-dd}. An update can fix bugs and security holes – please only have it done by someone who knows what they are doing') -f $b.ReleaseDate) 0 @{ Stufe = '' } $null 'bios-age' }
+            if ($b.ReleaseDate -and $b.ReleaseDate -lt (Get-Date).AddYears(-5)) { New-Item2 ((T 'The basic software of the motherboard (BIOS) dates from {0:yyyy-MM-dd}. An update can fix bugs and security holes – please only have it done by someone who knows what they are doing') -f $b.ReleaseDate) 0 @{ Stufe = '' } $null 'bios-age' }
             # Defender exclusions that switch off the scan for large parts of the PC (tuning tools, game cheats, old guides)
             if (-not $avFremd.Count) {
                 foreach ($x in @(Get-BroadDefenderExclusions (Get-DefenderExclusions))) {
@@ -2818,6 +2971,7 @@ $Script:Rules = @(
                 elseif ($tpm.Vorhanden) { New-Item2 (T 'The security chip (TPM) is present but not ready. Please check it in the BIOS or with tpm.msc') 0 @{ Stufe = 'warn' } }
                 else { New-Item2 (T 'No security chip (TPM) found. Windows 11 needs TPM 2.0; on a virtual machine or an old PC this is normal') 0 @{ Stufe = '' } }
             }
+            if ((Get-RecoveryEnvironmentState) -eq $false) { New-Item2 (T 'The Windows recovery environment is turned off. "Reset this PC" and the automatic repair do not work in an emergency. It can be turned on as administrator with: reagentc /enable') 0 @{ Stufe = 'warn' } $null 'winre-off' }
             $mi = Get-MemoryIntegrityState
             if ($mi -eq $true) { New-Item2 (T 'Memory integrity (core isolation) is on and protects the Windows kernel') 0 @{ Stufe = 'ok' } }
             elseif ($mi -eq $false) { New-Item2 (T 'Memory integrity (core isolation) is off. It protects the Windows kernel against attacks. It can be turned on under Settings > Privacy & security > Windows Security > Device security > Core isolation; old incompatible drivers can prevent it') 0 @{ Stufe = '' } }
@@ -2830,14 +2984,24 @@ $Script:Rules = @(
         Fix = $null
     }
 
+    [pscustomobject]@{ Id = 'SEC-BACKUP'; Kategorie = 'Sicherheit'; Titel = (T 'Backup of your personal files'); Risiko = 'Info'; Wirkung = 'Datensicherheit'; Admin = $false; Standard = $true
+        Warum = (T 'No cleanup replaces a backup: if the drive fails or ransomware strikes, only a copy in another place helps. WinTidy recognizes Windows File History, the OneDrive folder backup and common backup and cloud programs - whether they are set up correctly and really back everything up, only you can check.')
+        Detect = {
+            if (-not (Test-DebloatUserHive)) { return }
+            $b = @(Get-BackupSigns)
+            if ($b.Count) { New-Item2 (T 'Found: {0}. Please check now and then that your important files can really be restored from it' (($b | Select-Object -First 4) -join ', ')) 0 @{ Stufe = 'ok' } $null 'backup-found' }
+            else { New-Item2 (T 'WinTidy found no backup of your personal files. If you already back them up in another way, ignore this hint. Otherwise: Windows File History on an external drive or the OneDrive folder backup are free and quickly set up') 0 @{ Stufe = '' } $null 'backup-none' }
+        }
+        Fix = $null
+    }
+
     [pscustomobject]@{ Id = 'SYS-STORAGESENSE'; Kategorie = 'System'; Titel = (T 'Windows Storage Sense'); Risiko = 'Info'; Wirkung = 'Speicher'; Admin = $false; Standard = $true
         Warum = (T 'Storage Sense is the cleanup function built into Windows. WinTidy shows whether it is on and what it deletes automatically. Only reads, changes nothing.')
         Detect = {
             $ss = Get-StorageSenseState
             if (-not $ss) { return }
             if ($ss.Richtlinie -eq 0) { New-Item2 (T 'Storage Sense is turned off by a policy of the organization') 0 @{ Stufe = '' } }
-            elseif (-not $ss.Aktiv) { New-Item2 (T 'Storage Sense (automatic cleanup by Windows) is off. That is fine, WinTidy cleans up on request. It can be turned on under Settings > System > Storage') 0 @{ Stufe = '' } }
-            else {
+            elseif ($ss.Aktiv) {
                 New-Item2 (T 'Storage Sense (automatic cleanup by Windows) is on') 0 @{ Stufe = 'ok' }
                 if ($ss.DownloadsTage -gt 0) { New-Item2 ((T 'Storage Sense deletes files from your Downloads folder that are older than {0} days. Please check under Settings > System > Storage that this is what you want') -f $ss.DownloadsTage) 0 @{ Stufe = 'warn' } }
             }
@@ -2853,26 +3017,25 @@ $Script:Rules = @(
             if ($ai.RecallAktiv -eq $true) { New-Item2 (T 'Recall is on: Windows regularly saves pictures of your screen on this PC so that your activity becomes searchable. If you do not want that, turn it off under Settings > Privacy & security > Recall & snapshots') 0 @{ Stufe = '' } }
             elseif ($ai.RecallAktiv -eq $false -or $ai.RecallRichtlinie -eq 0) { New-Item2 (T 'Recall (screen history with AI search) is not active on this PC') 0 @{ Stufe = 'ok' } }
             if ($ai.CopilotRichtlinieAus) { New-Item2 (T 'Copilot is turned off by a policy') 0 @{ Stufe = 'ok' } }
-            elseif ($ai.CopilotApp) { New-Item2 (T 'The Copilot app is installed. If you do not use it, you can uninstall it like any other app under Settings > Apps > Installed apps') 0 @{ Stufe = '' } }
             if ($ai.DatenanalyseAus) { New-Item2 (T 'Windows may not analyze your activity with AI (policy)') 0 @{ Stufe = 'ok' } }
         }
         Fix = $null
     }
 
     [pscustomobject]@{ Id = 'SYS-TWEAKS'; Kategorie = 'System'; Titel = (T 'Unfavorable tuning settings'); Risiko = 'Info'; Wirkung = 'Leistung/Sicherheit'; Admin = $true; Standard = $true
-        Warum = (T 'Some tuning programs and guides turn off Windows features that actually make the PC faster or safer: page file, Prefetch, SysMain, Windows Search, Defender via policy, update servers blocked in the hosts file, Windows held at an old version by policy.')
+        Warum = (T 'Some tuning programs and guides turn off Windows features that actually make the PC faster or safer: page file, Prefetch, SysMain, Windows Search, SmartScreen, the block list for vulnerable drivers, update servers blocked in the hosts file, Windows held at an old version by policy.')
         Detect = {
             $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
             if ($cs -and -not $cs.AutomaticManagedPagefile -and -not @(Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue).Count) { New-Item2 (T 'The page file is turned off – this leads to crashes when the RAM is full. Recommended: "Automatically manage paging file size" (System Properties > Advanced > Performance)') 0 @{ Stufe = 'warn' } }
             $pf = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters' -ErrorAction SilentlyContinue).EnablePrefetcher
             if ($pf -eq 0) { New-Item2 (T 'Prefetch is turned off – Windows and programs start slower') 0 @{ Stufe = 'warn' } }
             $sm = Get-CimInstance Win32_Service -Filter "Name='SysMain'" -ErrorAction SilentlyContinue
-            if ($sm -and $sm.StartMode -eq 'Disabled') { New-Item2 (T 'The SysMain service (loads programs faster) is turned off') 0 @{ Stufe = 'warn' } }
-            $dp = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -ErrorAction SilentlyContinue
-            $rp = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection' -ErrorAction SilentlyContinue
-            if (($dp.DisableAntiSpyware -eq 1 -or $rp.DisableRealtimeMonitoring -eq 1) -and -not @(Get-OtherSecurityProducts 'AntiVirusProduct').Count) { New-Item2 (T 'The antivirus was turned off via policy (often by tuning programs) and no other antivirus is active') 0 @{ Stufe = 'krit' } }
+            if ($sm -and $sm.StartMode -eq 'Disabled') { New-Item2 (T 'The SysMain service (loads programs faster) is turned off') 0 @{ Stufe = '' } }
             $ws = Get-CimInstance Win32_Service -Filter "Name='WSearch'" -ErrorAction SilentlyContinue
             if ($ws -and $ws.StartMode -eq 'Disabled') { New-Item2 (T 'The Windows Search service is turned off - searching in Start, File Explorer and Outlook becomes slow or finds nothing. It does not make the PC faster') 0 @{ Stufe = 'warn' } }
+            $ps = Get-ProtectionSwitches
+            if ($ps.SmartScreenAus) { New-Item2 (T 'SmartScreen (warning about unknown programs from the internet) is turned off. Turn it on under Windows Security > App & browser control') 0 @{ Stufe = 'warn' } $null 'smartscreen-off' }
+            if ($ps.TreiberSperrlisteAus) { New-Item2 (T 'The block list for vulnerable drivers is turned off - malware uses such drivers to switch off the antivirus. Turn it on under Windows Security > Device security > Core isolation') 0 @{ Stufe = 'warn' } $null 'driver-blocklist-off' }
             $hb = @(Get-HostsUpdateBlocks)
             if ($hb.Count) { New-Item2 ((T 'The hosts file blocks {0} address(es) of Windows Update or the antivirus (e.g. {1}) - the PC then receives no or incomplete security updates. Often set by "anti-telemetry" tools') -f $hb.Count, ($hb[0] -split '\s+')[-1]) 0 @{ Stufe = 'krit' } }
             $pin = Get-UpdatePolicyPin
@@ -2900,6 +3063,10 @@ $Script:Rules = @(
                     if ($big) { New-Item2 ((T 'Windows is on {0} ({1} GB), while drive {2}: ({3}, {4} GB) is {5} % empty – check whether this SSD is faster (e.g. NVMe) and move Windows or games there') -f $sys.Disk, $sys.GroesseGB, $big.LW, $big.Disk, $big.GroesseGB, $big.FreiProzent) 0 @{ Stufe = '' } }
                 }
                 if ($sys.FreiProzent -lt 15) { New-Item2 ((T 'Only {0} % is free on the Windows drive – below 15 % the PC gets slower') -f $sys.FreiProzent) 0 @{ Stufe = 'warn' } }
+                else {
+                    $tr = $null; try { $tr = Get-FreeSpaceTrend } catch { }
+                    if ($tr -and $tr.TageBisVoll -le 60) { New-Item2 (T 'The Windows drive is filling up: about {0:N1} GB less every day, full in about {1} days at this rate. Look at what is growing under Settings > System > Storage' $tr.GBProTag $tr.TageBisVoll) 0 @{ Stufe = 'warn' } $null 'space-trend' }
+                }
             }
             # RAM
             $mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | Where-Object { $_.Capacity -gt 0 })
@@ -3022,6 +3189,24 @@ $Script:Rules = @(
         Fix = $null
     }
 
+    # Last check of a scan: says which checks could not be completed (info only, no effect on the score)
+    [pscustomobject]@{ Id = 'SYS-SKIPPED'; Kategorie = 'System'; Titel = (T 'Checks that could not be completed'); Risiko = 'Info'; Wirkung = 'Hygiene'; Admin = $true; Standard = $true
+        Warum = (T 'Some checks ask Windows itself (DISM, winget). While Windows is installing updates or if it does not answer in time, WinTidy skips them instead of waiting endlessly. Nothing was changed, the next check tries again.')
+        Detect = {
+            if (-not $Script:Cache.NichtGeprueft) { return }
+            foreach ($id in @($Script:Cache.NichtGeprueft.Keys | Sort-Object)) {
+                $n = $Script:Cache.NichtGeprueft[$id]; $name = Get-WtRuleTitle $id
+                $txt = switch ($n.Grund) {
+                    'aktiv' { (T '{0}: skipped because Windows is installing updates right now. Please check again when Windows is done.' $name) }
+                    'zeit' { (T '{0}: not finished after {1} minutes and stopped. Windows is probably busy, please check again later.' $name $n.Minuten) }
+                    default { (T '{0}: Windows reported an error ({1}). Please check again later.' $name $n.Code) }
+                }
+                New-Item2 $txt 0 @{ Stufe = '' } $null ('skipped-' + $id)
+            }
+        }
+        Fix = $null
+    }
+
     # ---------------------------------------------------------------- Debloat (own page in the app; only with -Rule on the command line)
     [pscustomobject]@{ Id = 'DBL-ADS'; Kategorie = 'System'; Seite = 'Debloat'; Titel = (T 'Ads and suggestions in Windows'); Risiko = 'Niedrig'; Wirkung = 'Hygiene'; Admin = $false; Standard = $false; Umkehrbar = $true; Vorwahl = $true
         Warum = (T 'Windows shows suggestions, tips and offers for Microsoft products in Start, Settings and on the lock screen, and installs suggested apps on its own. Only the settings you also find in Windows Settings are changed for your user account.')
@@ -3077,7 +3262,7 @@ $Script:Rules = @(
 function Get-ScoreInfo {
     [ordered]@{
         'SCORE-FREESPACE' = (T 'Little free space on the Windows drive'); 'SCORE-BOOT' = (T 'Windows starts slowly'); 'SCORE-AUTOSTART' = (T 'Many programs start automatically')
-        'STA-ORPHAN' = (T 'Broken startup entries'); 'SCORE-ERRORS' = (T 'Many error messages from Windows'); 'CLN-DRIVERSTORE' = (T 'Old driver versions'); 'SYS-GHOST' = (T 'Old device entries')
+        'STA-ORPHAN' = (T 'Broken startup entries'); 'SCORE-ERRORS' = (T 'Many error messages from Windows'); 'CLN-DRIVERSTORE' = (T 'Old driver versions')
         'SCORE-SECUREBOOT' = (T 'Secure Boot (boot protection) is off'); 'SCORE-UAC' = (T 'User Account Control is turned off'); 'SCORE-FIREWALL' = (T 'The firewall is turned off')
         'SCORE-ANTIVIRUS' = (T 'No active antivirus'); 'SEC-EXECPOLICY' = (T 'Protection setting for scripts is turned off'); 'SCORE-WINSUPPORT' = (T 'This Windows version no longer receives security updates')
         'SCORE-WINUPDATE' = (T 'Windows Update is turned off or has not run for a long time'); 'CLN-RECYCLE' = (T 'Recycle bin larger than 5 GB'); 'EVT-HEALTH' = (T 'Warning messages from Windows')
@@ -3241,8 +3426,8 @@ function Get-WtRuleTitle([string]$Id) {
 
 function Get-SelectedRules([switch]$ForApply) {
     $r = $Script:Rules
-    # -Rule CLN-WINSXS also says why the analysis was skipped
-    if ($Rule) { $ids = @($Rule); if ($ids -contains 'CLN-WINSXS') { $ids += 'CLN-WINSXS-INFO' }; $r = $r | Where-Object { $ids -contains $_.Id } }
+    # With -Rule the reason of a skipped check is shown as well
+    if ($Rule) { $ids = @($Rule); if ($ids | Where-Object { $_ -in 'CLN-WINSXS', 'APP-UPDATES', 'SYS-INTEGRITY', 'SYS-FSCHECK' }) { $ids += 'SYS-SKIPPED' }; $r = $r | Where-Object { $ids -contains $_.Id } }
     else { $r = $r | Where-Object { $_.Standard } }
     if ($ExcludeRule) { $r = $r | Where-Object { $ExcludeRule -notcontains $_.Id } }
     # Company PC: only safe cleanup rules and hints (as in the app)
@@ -3310,6 +3495,9 @@ function New-Snapshot([string]$Label = 'scan', [object[]]$Findings) {
     try { $e1 = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = $since7 } -ErrorAction Stop); $errSys = $e1.Count } catch { $e1 = @() }
     try { $e2 = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = $since7 } -ErrorAction Stop); $errApp = $e2.Count } catch { $e2 = @() }
     $topErr = @(($e1 + $e2) | Group-Object ProviderName | Sort-Object Count -Descending | Select-Object -First 10 | ForEach-Object { [pscustomobject]@{ Quelle = $_.Name; Anzahl = $_.Count } })
+    # Errors that Microsoft describes as harmless and that appear on almost every PC do not count towards the score:
+    # DCOM 10016 (missing start permission) and failed starts of a trace session (Kernel-EventTracing)
+    $harmlos = @($e1 | Where-Object { ($_.ProviderName -eq 'Microsoft-Windows-DistributedCOM' -and $_.Id -eq 10016) -or ($_.ProviderName -eq 'Microsoft-Windows-Kernel-EventTracing' -and $_.Id -in 2, 3, 4) }).Count
     $drv = @(Get-DriverPackages)
     $ghost = 0; try { $ghost = @(Get-GhostDevices).Count } catch { }
     $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue)
@@ -3338,7 +3526,7 @@ function New-Snapshot([string]$Label = 'scan', [object[]]$Findings) {
         Aufgaben = [ordered]@{ Gesamt = $tasks.Count; Eigene = @($tasks | Where-Object { $_.TaskPath -notlike '\Microsoft\*' }).Count }
         Programme = [ordered]@{ Installiert = @(Get-InstalledApps).Count; StoreApps = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework }).Count }
         Treiber = [ordered]@{ Pakete = $drv.Count; Duplikate = @($drv | Group-Object Orig | Where-Object Count -gt 1 | ForEach-Object { $_.Count - 1 } | Measure-Object -Sum).Sum; Geistergeraete = $ghost }
-        Ereignisse = [ordered]@{ FehlerSystem7T = $errSys; FehlerAnwendung7T = $errApp; Top = $topErr }
+        Ereignisse = [ordered]@{ FehlerSystem7T = $errSys; FehlerAnwendung7T = $errApp; Harmlos7T = $harmlos; Top = $topErr }
         Leerlauf = $idle
         Speicher = [ordered]@{ PapierkorbBytes = [int64]$rbSize; TempBytes = (Get-DirSize $env:TEMP); CrashDumpsBytes = (Get-DirSize (Join-Path $env:LOCALAPPDATA 'CrashDumps')); BrowserCacheBytes = $brw }
         Sicherheit = [ordered]@{ UacAus = [bool]$uacAus; FirewallProfileAus = $fwAus; SecureBoot = $secBoot; DefenderEchtzeit = $def; AndererVirenschutz = $av; AusfuehrungsrichtlinieCU = "$(Get-ExecutionPolicy -Scope CurrentUser)"; WindowsSupportEnde = $(if ($wsi -and $wsi.Ende) { $wsi.Ende.ToString('yyyy-MM-dd') } else { $null }); TageSeitUpdate = $(if ($wsi) { $wsi.TageSeitUpdate } else { $null }); WindowsUpdateAus = $(if ($wsi) { $wsi.WuDeaktiviert } else { $null }) }
@@ -3371,15 +3559,16 @@ function Get-HealthScoreCore($s, $ex) {
     $a = [int]$s.Autostart.Aktiv; $vw = [int]$s.Autostart.Verwaist
     foreach ($x in @($s.Autostart.Liste)) {
         if (-not $x) { continue }
-        if ($x.Aktiv -and $x.Zustand -ne 'fehlt' -and (Test-WtExcluded 'STA-HEAVY' (Get-StartupKey $x) $ex -ItemOnly)) { $a-- }
+        # Antivirus, drivers, cloud storage ... (ProtectedStartup): WinTidy itself advises to keep them, so they cost no points
+        $gesch = $false; $id = "$($x.Name) $($x.Ziel)"; foreach ($p in @($Script:Cfg.ProtectedStartup)) { if ($p -and $id -like "*$p*") { $gesch = $true; break } }
+        if ($x.Aktiv -and $x.Zustand -ne 'fehlt' -and ($gesch -or (Test-WtExcluded 'STA-HEAVY' (Get-StartupKey $x) $ex -ItemOnly))) { $a-- }
         if ($x.Zustand -eq 'fehlt') { if (Test-WtExcluded 'STA-ORPHAN' (Get-StartupKey $x) $ex -ItemOnly) { $vw--; if ($x.Aktiv) { $a-- } } }
     }
     if ($a -lt 0) { $a = 0 }; if ($vw -lt 0) { $vw = 0 }
-    if ($a -gt 15) { Abzug 'SCORE-AUTOSTART' 10 (T '{0} programs start automatically' $a) } elseif ($a -gt 10) { Abzug 'SCORE-AUTOSTART' 5 (T '{0} programs start automatically' $a) }
+    if ($a -gt 15) { Abzug 'SCORE-AUTOSTART' 10 (T '{0} programs start automatically (not counting antivirus, drivers and the like)' $a) } elseif ($a -gt 10) { Abzug 'SCORE-AUTOSTART' 5 (T '{0} programs start automatically (not counting antivirus, drivers and the like)' $a) }
     if ($vw -gt 0) { Abzug 'STA-ORPHAN' ([math]::Min(5, $vw)) (T '{0} broken startup entries' $vw) }
-    $e = $s.Ereignisse.FehlerSystem7T + $s.Ereignisse.FehlerAnwendung7T; if ($e -gt 200) { Abzug 'SCORE-ERRORS' 5 (T 'Many error messages from Windows in the last 7 days ({0})' $e) } elseif ($e -gt 50) { Abzug 'SCORE-ERRORS' 3 (T 'Many error messages from Windows in the last 7 days ({0})' $e) }
+    $e = [math]::Max(0, [int]$s.Ereignisse.FehlerSystem7T + [int]$s.Ereignisse.FehlerAnwendung7T - [int]$s.Ereignisse.Harmlos7T); if ($e -gt 200) { Abzug 'SCORE-ERRORS' 5 (T 'Many error messages from Windows in the last 7 days ({0})' $e) } elseif ($e -gt 50) { Abzug 'SCORE-ERRORS' 3 (T 'Many error messages from Windows in the last 7 days ({0})' $e) }
     if ($s.Treiber.Duplikate -gt 10) { Abzug 'CLN-DRIVERSTORE' 3 (T '{0} old driver versions' ($s.Treiber.Duplikate)) }
-    if ($s.Treiber.Geistergeraete -gt 50) { Abzug 'SYS-GHOST' 2 (T '{0} old device entries' ($s.Treiber.Geistergeraete)) }
     # Secure Boot: only a small deduction - WinTidy itself advises non-experts not to switch it on themselves
     if ($s.Sicherheit.SecureBoot -eq $false) { Abzug 'SCORE-SECUREBOOT' 4 (T 'Secure Boot (boot protection) is off') }
     if ($s.Sicherheit.UacAus -eq $true) { Abzug 'SCORE-UAC' 8 (T 'User Account Control is turned off') }
@@ -3457,7 +3646,7 @@ function Invoke-Rules([bool]$Apply) {
         try { $items = @(& $r.Detect | Where-Object { $_ }) } catch { W (T '    Error during the check: {0}' ($_.Exception.Message)) 'Red'; continue }
         # Excluded points are neither shown nor confirmed nor fixed (also not with -Yes)
         $nEx = 0; if ($items.Count -and $exAll.Count) { $rid = $r.Id; $keep = @($items | Where-Object { -not (Test-WtExcluded $rid (Get-WtItemKey $_) $exAll -Stufe (Get-WtItemStufe $_)) }); $nEx = $items.Count - $keep.Count; $items = $keep }
-        if (-not $items.Count) { if ($nEx) { W ((T '    {0} excluded point(s) not shown (see -Mode Exclusions)') -f $nEx) 'DarkGray' } elseif ($Script:Cache.NichtGeprueft -and $Script:Cache.NichtGeprueft[$r.Id]) { W (T '    not checked - reason see the next point') 'DarkYellow' } else { W (T '    ok - nothing found') 'Green' }; continue }
+        if (-not $items.Count) { if ($nEx) { W ((T '    {0} excluded point(s) not shown (see -Mode Exclusions)') -f $nEx) 'DarkGray' } elseif (Get-NotChecked $r.Id) { W (T '    not checked - see the reason at the end of the list') 'DarkYellow' } else { W (T '    ok - nothing found') 'Green' }; continue }
         $sum = ($items | Measure-Object Bytes -Sum).Sum
         $findings.Add([pscustomobject]@{ Regel = $r.Id; Kategorie = $r.Kategorie; Titel = $r.Titel; Risiko = $r.Risiko; Anzahl = $items.Count; Ausgeschlossen = $nEx; Schluessel = @($items | ForEach-Object { Get-WtItemKey $_ }); Bytes = [int64]$sum; Objekte = @($items | ForEach-Object { $_.Label }); Stufen = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary] -and $_.Data.Stufe) { [string]$_.Data.Stufe } else { '' } }); Bereiche = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary]) { [string]$_.Data.Bereich } else { '' } }); Wertungen = @($items | ForEach-Object { if ($_.Data -is [System.Collections.IDictionary]) { [string]$_.Data.Wertung } else { '' } }) })
         W ((T '    {0} finding(s){1}') -f $items.Count, $(if ($sum) { (T ', approx. ') + (Fmt-Bytes $sum) } else { '' })) 'Yellow'
@@ -3524,6 +3713,27 @@ function New-RestorePoint {
 # =============================================================================
 function Get-Snapshots { @(Get-ChildItem $Script:SnapDir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name) }
 function Read-Snapshot($f) { Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json }
+# Is the Windows drive filling up? Compares the snapshots of the last 90 days (at least 5 over at least 14 days). The median of all
+# pairwise slopes together with the typical step ignores a single big installation or cleanup. Returns @{ GBProTag; TageBisVoll } or $null (no trend).
+function Get-FreeSpaceTrend($Punkte = $null) {
+    if ($null -eq $Punkte) {
+        $lw = $env:SystemDrive.Substring(0, 1); $seit = (Get-Date).AddDays(-90)
+        $Punkte = @(foreach ($f in @(Get-Snapshots | Where-Object { $_.LastWriteTime -ge $seit } | Select-Object -Last 40)) {
+                try { $s = Read-Snapshot $f; $v = @($s.Laufwerke | Where-Object { $_.LW -eq $lw })[0]; if ($v -and $null -ne $v.FreiGB) { [pscustomobject]@{ Zeit = [datetime]$s.Zeit; FreiGB = [double]$v.FreiGB } } } catch { }
+            })
+    }
+    $p = @($Punkte | Sort-Object Zeit)
+    if ($p.Count -lt 5 -or ($p[-1].Zeit - $p[0].Zeit).TotalDays -lt 14) { return $null }
+    $st = @(for ($i = 0; $i -lt $p.Count; $i++) { for ($k = $i + 1; $k -lt $p.Count; $k++) { $t = ($p[$k].Zeit - $p[$i].Zeit).TotalDays; if ($t -ge 1) { ($p[$k].FreiGB - $p[$i].FreiGB) / $t } } })
+    if (-not $st.Count) { return $null }
+    # Steady: also the typical step from one snapshot to the next must go down, otherwise it was a single big installation.
+    # The slower of the two rates counts.
+    $sch = @(); $v = $p[0]; foreach ($x in @($p | Select-Object -Skip 1)) { $t = ($x.Zeit - $v.Zeit).TotalDays; if ($t -ge 1) { $sch += ($x.FreiGB - $v.FreiGB) / $t; $v = $x } }
+    if ($sch.Count -lt 3) { return $null }
+    $m = [math]::Max([double](Get-Median $st), [double](Get-Median $sch))
+    if ($m -gt -0.1) { return $null }
+    return [pscustomobject]@{ GBProTag = [math]::Round(-$m, 1); TageBisVoll = [int][math]::Floor($p[-1].FreiGB / -$m) }
+}
 function Get-CompareMetrics($a, $b) {
     # $tol = measurement noise: a change up to this size counts as "unchanged" (e.g. idle CPU 1.2 % -> 1.4 %)
     function M($id, $name, $va, $vb, $unit, $better, $tol = 0) {
@@ -4198,11 +4408,11 @@ $Script:Friendly = @{
     'CLN-TEMP'            = @((T 'Remove temporary files'), (T 'Programs leave temporary files behind while working and forget them. Only what nobody has created or changed for days is deleted.'))
     'CLN-WINCLEAN'        = @((T 'Clean up Windows leftovers'), (T 'Leftovers of Windows updates, error reports and the update cache. Uses Windows'' own Disk Cleanup.'))
     'CLN-WINOLD'          = @((T 'Delete the previous Windows version'), (T 'After a major Windows update the old version stays behind as a backup – often 10 to 30 GB. Afterwards you can no longer go back to the old Windows version. The files for "Reset this PC" are kept.'))
-    'CLN-WINSXS-INFO'     = @((T 'Update storage not checked'), (T 'WinTidy could not ask Windows whether the storage of old updates can be cleaned up. Nothing was changed, the next check tries again.'))
     'CLN-WINSXS'          = @((T 'Shrink the update storage'), (T 'Windows keeps replaced parts of old updates. Windows itself recommends a cleanup here.'))
     'CLN-DUMPS'           = @((T 'Delete crash reports of programs'), (T 'After crashes, programs leave large diagnostic files behind that only developers need.'))
     'CLN-BROWSER'         = @((T 'Empty large browser caches'), (T 'Browsers store copies of web pages and rebuild them by themselves. Only these copies are deleted - you stay signed in, and history, passwords and bookmarks are kept. Websites load a little slower the first time afterwards. Please close the browser first.'))
     'CLN-BIGFILES'        = @((T 'Large files in your folders'), (T 'WinTidy never deletes your own files. Here you see what takes up the most space in Downloads, Desktop, Documents and Videos - decide yourself what can go.'))
+    'CLN-HIDDENBIG'       = @((T 'Hidden storage users'), (T 'Linux and Docker disks, phone backups and package caches of developer tools. Only shown, never deleted.'))
     'CLN-HIBERFIL'        = @((T 'Shrink the hibernation file'), (T 'On desktop PCs hibernation is hardly used, but the file often takes up many gigabytes. It is shrunk to the size fast startup needs – fast startup stays, hibernation and hybrid sleep are no longer available. Can be undone.'))
     'CLN-RECYCLE'         = @((T 'Permanently delete old files in the recycle bin'), (T 'Only files that have been in the recycle bin for a while. Recently deleted items stay recoverable.'))
     'CLN-RECYCLE-ORPHAN'  = @((T 'Empty recycle bins of old user accounts'), (T 'After a reinstall, invisible recycle bins of earlier accounts remain on the drives.'))
@@ -4212,7 +4422,6 @@ $Script:Friendly = @{
     'CLN-DRIVERINSTALL'   = @((T 'Delete unpacked driver installers'), (T 'Graphics driver installers leave a copy of themselves on the drive, often several gigabytes. The installed driver keeps working without it.'))
     'CLN-PROFILE-ORPHAN'  = @((T 'Folders of old user accounts'), (T 'Folders of user accounts that no longer exist on this PC. They may still contain personal files - WinTidy does not delete them. Look inside and decide yourself.'))
     'STA-ORPHAN'          = @((T 'Remove broken startup entries'), (T 'These entries point to programs that no longer exist.'))
-    'STA-APPROVED-ORPHAN' = @((T 'Clean up leftovers in startup'), (T 'Windows remembers settings for programs that were removed long ago.'))
     'STA-HEAVY'           = @((T 'Stop opening programs automatically at startup'), (T 'Every program that starts with Windows makes startup longer. The programs stay installed and can be opened normally. Antivirus, VPN, backup and cloud storage always stay on.'))
     'TSK-ORPHAN'          = @((T 'Turn off broken scheduled tasks'), (T 'These tasks regularly try to start programs that no longer exist.'))
     'TSK-ANTIPATTERN'     = @((T 'Scheduled tasks with unwanted side effects'), (T 'Tasks were set up on this PC that run regularly and slow the PC down or delete too much. WinTidy does not change them – please have the person who set them up adjust them.'))
@@ -4224,13 +4433,15 @@ $Script:Friendly = @{
     'SYS-TRIM'            = @((T 'Turn TRIM for the SSD back on'), (T 'Tells the SSD which storage is free and keeps it fast. Windows normally does this itself – here it was turned off, often by a tuning program.'))
     'SYS-MAINT'           = @((T 'Catch up on drive maintenance'), (T 'Windows normally keeps the drives fast once a week - here this has not happened for a while. Afterwards leave the PC on for about an hour.'))
     'SYS-REBOOT'          = @((T 'Restart Windows'), (T 'Updates and drivers often only take effect after a restart. "Shut down" is not enough because of fast startup - please choose "Restart".'))
+    'SYS-SKIPPED'         = @((T 'Checks that could not be completed'), (T 'Windows was busy or did not answer in time. Nothing was changed, the next check tries again.'))
     'SYS-INTEGRITY'       = @((T 'Check and repair Windows system files'), (T 'Checks whether Windows files are damaged and repairs them. Takes 10–30 minutes.'))
     'SYS-FSCHECK'         = @((T 'Check drives for errors'), (T 'Result of the file system check.'))
     'SYS-GAMEDVR'         = @((T 'Turn off background recording for games'), (T 'The Xbox Game Bar constantly records the last minutes in games, which can cost performance. It is off by default - if you switched it on to save game moments, leave it. You can still record clips yourself.'))
     'SYS-TWEAKS'          = @((T 'Unfavorable tuning settings'), (T 'Some tuning programs turn off Windows features that actually make the PC faster or safer. WinTidy shows them; someone who knows what they are doing should reset them.'))
+    'SEC-BACKUP'          = @((T 'Backup of your personal files'), (T 'Shows whether WinTidy recognizes a backup on this PC.'))
     'SEC-HEALTH'          = @((T 'Security health check'), (T 'Shows in plain words whether the drive is encrypted, the security chip works, memory integrity is on and Defender is protected against tampering. WinTidy changes nothing here.'))
     'SYS-STORAGESENSE'    = @((T 'Windows Storage Sense'), (T 'Windows can clean up temporary files by itself. WinTidy only shows whether this is on and whether it also deletes old downloads. Nothing is changed.'))
-    'SYS-AI'              = @((T 'AI features (Copilot, Recall)'), (T 'Shows whether Copilot is installed and whether Recall (screen history) is active. WinTidy only informs, you decide in the Windows settings.'))
+    'SYS-AI'              = @((T 'AI features (Copilot, Recall)'), (T 'Shows whether Recall (screen history) is active and whether Copilot is turned off by a policy. WinTidy only informs, you decide in the Windows settings.'))
     'SEC-EXECPOLICY'      = @((T 'Reset the protection setting for scripts'), (T 'Scripts downloaded from the internet then need a signature before they run; your own scripts keep working. If you write or run scripts yourself and set this on purpose, leave it. Can be undone.'))
     'SEC-CHECKS'          = @((T 'Security'), (T 'Updates and basic protection features of Windows and the PC.'))
     'HW-HINTS'            = @((T 'Hardware hints'), (T 'Settings that an expert can check. Please do not change anything in the BIOS if you are unsure.'))
@@ -4357,12 +4568,6 @@ function Invoke-GuiDebloatScan([scriptblock]$OnProgress = $null) {
     elseif ($ctx -and $ctx.AnderesKonto) { $hint = (T 'WinTidy runs under a different account than the one that is signed in. Settings and apps would end up in the wrong profile, so nothing is offered. Start WinTidy while signed in with your own account.') }
     $ausn = $null; try { $ausn = Get-GuiExclusions } catch { }
     [pscustomobject]@{ Findings = $f; Hinweis = $hint; Context = $ctx; Ausnahmen = $ausn }
-}
-
-function New-RestorePointSilent {
-    $err = Invoke-Checkpoint
-    if (-not $err) { W (T 'Restore point created.') 'Green'; return $true }
-    W (T 'Restore point failed: {0}' $err) 'Red'; return $false
 }
 
 # Selection: list of @{ Id = 'RULE'; Indexes = @(0,2,...) }
@@ -5987,24 +6192,22 @@ if ($rem) { W ''; W ('  ' + $rem.Text + (T ' Choose [1] Scan.')) 'Yellow' }
 while ($true) {
     W ''
     W (T '  [1] Scan        - measure and check, create a report (changes nothing)') 'White'
-    W (T '  [2] Preview     - show what "Apply" would do') 'White'
+    W (T '  [2] Deep scan   - incl. file system/integrity check (slow)') 'White'
     W (T '  [3] Apply       - interactive, with restore point') 'White'
     W (T '  [4] Compare     - last "before" snapshot against the newest') 'White'
     W (T '  [5] Report      - open the HTML report') 'White'
     W (T '  [6] Rules       - show all rules') 'White'
     W (T '  [7] Restore') 'White'
-    W (T '  [8] Deep scan   - incl. file system/integrity check (slow)') 'White'
-    W (T '  [9] Hardware    - cooling, fans, temperatures; optional cooling test') 'White'
+    W (T '  [8] Hardware    - cooling, fans, temperatures; optional cooling test') 'White'
     W (T '  [E] Exclusions  - show or remove the points you excluded') 'White'
     W (T '  [P] Policies    - GPO/Intune analysis for IT admins (duplicates, conflicts, slow processing)') 'White'
     W (T '  [U] Update      - check for a new WinTidy version and install it') 'White'
     W (T '  [0] Exit') 'White'
     $c = Read-Host (T '  Choice')
     switch ($c) {
-        '1' { Invoke-Mode 'Scan' } '2' { Invoke-Mode 'Preview' } '3' { Invoke-Mode 'Apply' } '4' { Invoke-Mode 'Compare' }
+        '1' { Invoke-Mode 'Scan' } '2' { $Deep = $true; Invoke-Mode 'Scan'; $Deep = $false } '3' { Invoke-Mode 'Apply' } '4' { Invoke-Mode 'Compare' }
         '5' { Invoke-Mode 'Report' } '6' { Invoke-Mode 'Rules' } '7' { Invoke-Mode 'Restore' }
-        '8' { $Deep = $true; Invoke-Mode 'Scan'; $Deep = $false }
-        '9' { $a = Read-Host (T '  Additionally run the cooling test (about 1 minute full load, fans get loud)? [y/N]'); $CoolingTest = ($a -match '^(j|ja|y|yes)$'); Invoke-Mode 'Hardware'; $CoolingTest = $false }
+        '8' { $a = Read-Host (T '  Additionally run the cooling test (about 1 minute full load, fans get loud)? [y/N]'); $CoolingTest = ($a -match '^(j|ja|y|yes)$'); Invoke-Mode 'Hardware'; $CoolingTest = $false }
         'u' { Invoke-Mode 'Update' }
         'e' { Invoke-Mode 'Exclusions' }
         'p' { Invoke-Mode 'Policies' }

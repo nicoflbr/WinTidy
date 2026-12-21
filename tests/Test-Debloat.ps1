@@ -68,10 +68,11 @@ $all = @(Get-DebloatTweakItems 'DBL-ADS') + @(Get-DebloatTweakItems 'DBL-PRIVACY
 Check 'Empty registry: every setting is offered on a current Windows 11' ($all.Count -eq $ids.Count) "$($all.Count) of $($ids.Count)"
 $Script:MockBuild = 19045; $Script:Cache = @{}
 $w10 = @(Get-DebloatTweakItems 'DBL-SHELL' | ForEach-Object { $_.Data })
-Check 'Windows 10: Copilot, Chat and End-task are not offered' (-not ($w10 -contains 'copilot-btn') -and -not ($w10 -contains 'chat') -and -not ($w10 -contains 'endtask') -and ($w10 -contains 'bing'))
+Check 'Windows 10: End-task is not offered' (-not ($w10 -contains 'endtask') -and ($w10 -contains 'bing'))
 $Script:MockBuild = 22000
 $w11a = @(Get-DebloatTweakItems 'DBL-SHELL' | ForEach-Object { $_.Data })
-Check 'Windows 11 21H2: Chat yes, Copilot and End-task no' (($w11a -contains 'chat') -and -not ($w11a -contains 'copilot-btn') -and -not ($w11a -contains 'endtask'))
+Check 'Windows 11 21H2: End-task no' ($w11a.Count -gt 0 -and -not ($w11a -contains 'endtask'))
+Check 'Buttons that Windows 11 no longer has are gone (Copilot button, Chat)' (-not ($ids | Where-Object { $_ -in 'copilot-btn', 'chat' }))
 $Script:MockBuild = 26100
 Check 'Detect does not change anything' ($Script:Writes.Count -eq 0)
 

@@ -57,8 +57,10 @@ Check 'No throttling = ok' ((Levels $p 'CPU') -contains 'ok')
 Check 'No warn/krit at all' (-not ((Levels $p) -match 'warn|krit')) ((Levels $p) -join ',')
 
 # 2) CPU fan stopped
+$p = Run @{ Sensors = @((S 'CPU Package' 'Temperature' 78 'Cpu'), (S 'CPU Fan' 'Fan' 0), (S 'System Fan #1' 'Fan' 800)) }
+Check 'CPU fan 0 RPM at 78 degrees = krit' ((Levels $p 'Lüfter') -contains 'krit')
 $p = Run @{ Sensors = @((S 'CPU Package' 'Temperature' 65 'Cpu'), (S 'CPU Fan' 'Fan' 0), (S 'System Fan #1' 'Fan' 800)) }
-Check 'CPU fan 0 RPM at 65 degrees = krit' ((Levels $p 'Lüfter') -contains 'krit')
+Check 'CPU fan 0 RPM at 65 degrees is normal (fan stop of quiet coolers)' (-not ((Levels $p 'Lüfter') -contains 'krit'))
 $p = Run @{ Sensors = @((S 'CPU Package' 'Temperature' 42 'Cpu'), (S 'CPU Fan' 'Fan' 0), (S 'System Fan #1' 'Fan' 800)) }
 Check 'CPU fan stopped at 42 degrees = hint only (fan stop)' (-not ((Levels $p 'Lüfter') -match 'warn|krit') -and ($p | Where-Object { $_.Text -match 'fan stop' }))
 $p = Run @{ Sensors = @((S 'CPU Package' 'Temperature' 38 'Cpu'), (S 'CPU Fan' 'Fan' 900), (S 'AIO Pump' 'Fan' 2700), (S 'AIO Pump' 'Control' 100)) }

@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.18.0 – 2026-12-21
+**Whole tool reviewed: useful checks added, superfluous ones removed, no more endless waiting**
+
+New
+- Windows 10 PCs that receive the Extended Security Updates are recognized (until 2027-10-12) and no longer reported as "without security updates". PCs without them get the hint that enrolling is free for private PCs.
+- `SEC-BACKUP` (info only): shows whether a backup is recognizable (File History, OneDrive folder backup, common backup and cloud programs).
+- `CLN-HIDDENBIG` (info only): Linux (WSL) and Docker disks, iPhone/iPad backups and the package caches of npm, pip, NuGet, Yarn, pnpm and Gradle from `HiddenStorageMinMB` (default 2 GB). Never deleted.
+- Security: password of an automatic sign-in stored readable in the registry, SMB 1.0 active, Windows recovery environment off, SmartScreen off, block list for vulnerable drivers off.
+- The Windows drive is filling up steadily: hint with GB per day and days left, calculated from the previous checks.
+- `SYS-FSCHECK` now always shows drives that Windows itself has marked as damaged; the full online check still needs `-Deep`.
+- Debloat: Copilot, the new Outlook, Microsoft Teams and Microsoft Family can be removed (never preselected).
+- A misspelled entry in the configuration file gives a warning instead of being ignored silently.
+
+Changed
+- Time limits for all checks that ask Windows: state of the system files (DISM), program updates (winget), file system check, driver list, Recall state. "Cancel" now takes effect during these steps. DISM, SFC and driver actions have a limit as well.
+- One common point `SYS-SKIPPED` at the end names every skipped check and the reason. It replaces `CLN-WINSXS-INFO`. winget errors (e.g. no internet) no longer look like "everything up to date".
+- Health score: protected startup programs (antivirus, drivers, cloud storage), harmless Windows events (DCOM 10016, trace sessions) and old device entries no longer cost points. Older checks are recalculated the same way.
+- A stopped CPU fan is only reported from 75 °C (was 60 °C): many quiet coolers stop on purpose.
+- BIOS age is only mentioned from 5 years (was 2). A disabled SysMain service is a note, not a warning.
+- Command line menu: "Deep scan" is now [2], "Hardware" [8]. "Preview" showed the same as "Scan" and is only left as `-Mode Preview`.
+- All German texts now address the user the same way ("du").
+
+Removed
+- `STA-APPROVED-ORPHAN` (state values of removed startup programs): pure registry cleaning without any effect.
+- Debloat settings for the Copilot button and the Chat icon: current Windows versions no longer have them.
+- Hints without an action: Storage Sense off, Copilot installed. "Antivirus turned off via policy" is now one finding instead of two.
+
+Fixed
+- Windows Disk Cleanup kept running in the background after its 60-minute limit.
+- `CLN-WINCLEAN` deleted live kernel reports after 7 days instead of after `SystemDumpKeepDays` (30).
+- "Drive optimization has not run" was also reported when Windows gave no answer.
+- winget: names with special characters and shortened program IDs are read correctly.
+- Tests: new `Test-Checks.ps1`.
+
 ## 1.17.0 – 2026-12-21
 **New design: one color scheme for app, report and icon**
 - App: new look with one blue accent color, a single type scale, even spacing and matching cards, buttons, badges and progress bars. Green, yellow and red are only used for ratings. The contrast of all texts meets WCAG 2.2 AA in the light and in the dark theme; the Windows contrast themes are still followed.

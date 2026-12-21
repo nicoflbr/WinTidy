@@ -14,6 +14,9 @@ $Script:Rules = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.
 $Script:Cfg = @{}; foreach ($k in $Script:DefaultConfig.Keys) { $Script:Cfg[$k] = $Script:DefaultConfig[$k] }
 $Script:DataDir = $TestData; $Script:RunsDir = Join-Path $TestData 'runs'; $Script:Cache = @{}; $Script:IsAdmin = $true; $Script:LastContext = $null
 $Deep = $false; $Rule = $null
+# Own folders instead of those of the PC: the result must not depend on the PC, and on Linux these variables are empty
+$env:LOCALAPPDATA = Join-Path $TestData 'Local'; $env:APPDATA = Join-Path $TestData 'Roaming'; $env:USERPROFILE = Join-Path $TestData 'User'; $env:ProgramData = Join-Path $TestData 'ProgramData'
+$env:windir = Join-Path $TestData 'Windows'; $env:SystemDrive = 'C:'
 
 $fail = 0
 function Check([string]$Name, [bool]$Cond, $Detail = '') { if ($Cond) { Write-Host "OK     $Name" -ForegroundColor Green } else { $script:fail++; Write-Host "FAILED $Name  $Detail" -ForegroundColor Red } }
@@ -97,8 +100,7 @@ function Get-BackupSigns { $Script:Zeichen }
 $i = Run 'SEC-BACKUP'; Check 'Backup: none found -> neutral hint, no warning' ($i.Count -eq 1 -and $i[0].Data.Stufe -eq '' -and $i[0].Schluessel -eq 'backup-none')
 $Script:Zeichen = @('Macrium Reflect'); $i = Run 'SEC-BACKUP'; Check 'Backup: found -> ok' ($i[0].Data.Stufe -eq 'ok' -and $i[0].Label -match 'Macrium')
 ${function:Get-BackupSigns} = $echt; $Script:Apps = @([pscustomobject]@{ DisplayName = 'Duplicati 2' })
-$env:LOCALAPPDATA = Join-Path $TestData 'Local'   # empty on Linux
-try { Check 'Backup: installed program is recognized' (@(Get-BackupSigns) -contains 'Duplicati 2') } finally { $env:LOCALAPPDATA = $alt.L }
+Check 'Backup: installed program is recognized' (@(Get-BackupSigns) -contains 'Duplicati 2')
 
 # 6) Windows 10 with Extended Security Updates
 $Script:Cv = $null

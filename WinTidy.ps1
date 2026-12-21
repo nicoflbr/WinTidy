@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.15.0'
+$Script:Version = '1.15.1'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -261,7 +261,7 @@ $Script:DefaultConfig = [ordered]@{
     CoolingTestSeconds      = 60
     WinOldMinAgeDays        = 10
     # End of security updates per Windows build (Home/Pro; Enterprise/Education: +12 months). Source: Microsoft Lifecycle
-    WindowsSupportEnd       = [ordered]@{ '19045' = '2025-10-14'; '22621' = '2024-10-08'; '22631' = '2025-11-11'; '26100' = '2026-10-13'; '26200' = '2027-10-12' }
+    WindowsSupportEnd       = [ordered]@{ '19041' = '2021-12-14'; '19042' = '2022-05-10'; '19043' = '2022-12-13'; '19044' = '2023-06-13'; '19045' = '2025-10-14'; '22000' = '2023-10-10'; '22621' = '2024-10-08'; '22631' = '2025-11-11'; '26100' = '2026-10-13'; '26200' = '2027-10-12'; '26300' = '2028-10-10'; '28000' = '2028-03-14' }
     # Updates: GitHub repository whose releases WinTidy installs, hours between automatic checks, master switch ($false = never update)
     UpdateRepo              = 'nicoflbr/WinTidy'
     UpdateIntervalHours     = 24
@@ -290,6 +290,13 @@ function Merge-Config {
         } catch { Write-Warning (T 'Configuration {0} could not be read: {1}' $p ($_.Exception.Message)) }
     }
     return $cfg
+}
+function Test-SafeDeleteRoot([string]$Path) {
+    if (-not $Path) { return $false }
+    try { $full = [IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return $false }
+    if ($full -match '^[A-Za-z]:$' -or $full -match '^\\\\[^\\]+\\[^\\]+$') { return $false }
+    $bad = @($env:SystemDrive, $env:windir, "$env:windir\System32", $env:USERPROFILE, $(if ($env:USERPROFILE) { Split-Path $env:USERPROFILE }), $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop')) | Where-Object { $_ } | ForEach-Object { ([string]$_).TrimEnd('\') }
+    return -not ($bad -contains $full)
 }
 # Check the configuration for dangerous values (e.g. age limit 0 = delete everything)
 function Test-Config($cfg) {
@@ -359,13 +366,6 @@ function Get-DirSize([string]$Path) {
 # Links (junctions, symlinks, OneDrive placeholders) are never entered and never deleted during cleanup.
 # Otherwise e.g. a junction in a temp folder could redirect the deletion to arbitrary other folders.
 function Test-Reparse($Item) { return [bool]($Item -and ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) }
-function Test-SafeDeleteRoot([string]$Path) {
-    if (-not $Path) { return $false }
-    try { $full = [IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return $false }
-    if ($full -match '^[A-Za-z]:$' -or $full -match '^\\\\[^\\]+\\[^\\]+$') { return $false }
-    $bad = @($env:SystemDrive, $env:windir, "$env:windir\System32", $env:USERPROFILE, $(if ($env:USERPROFILE) { Split-Path $env:USERPROFILE }), $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop')) | Where-Object { $_ } | ForEach-Object { ([string]$_).TrimEnd('\') }
-    return -not ($bad -contains $full)
-}
 # Quarantine (since 1.9): CLN-ORPHANDIR does not delete a folder right away but renames it in place to
 # "<name>.WinTidy-removed-<yyyyMMdd>". The program no longer finds it, "Restore" renames it back, and CLN-QUARANTINE
 # deletes it permanently after QuarantineDays days. Renaming stays on the same drive, follows no links and leaves
@@ -2411,6 +2411,7 @@ $Script:Rules = @(
             foreach ($t in (Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.Author -notlike 'Microsoft*' -and $_.TaskPath -notlike '\Microsoft\Windows\*' })) {
                 $logon = [bool]($t.Triggers | Where-Object { $_.CimClass.CimClassName -match 'Logon|Boot' })
                 foreach ($a in @($t.Actions)) {
+                    if (-not $a.Execute) { continue }
                     $txt = "$($a.Execute) $($a.Arguments)"
                     $f = Resolve-CommandTarget ("`"$(([string]$a.Execute).Trim('"'))`" $($a.Arguments)")
                     if ($f -and (Test-Path -LiteralPath $f) -and $f -match '\.(ps1|psm1|bat|cmd|vbs)$' -and (Get-Item $f).Length -lt 500KB) {

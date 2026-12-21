@@ -174,5 +174,36 @@ Check 'Test-Config: too small waiting times fall back to the default' ($c.GhostD
 Check 'Test-Config: drive roots and relative paths are no driver installer folders' (@($c.DriverInstallerDirs).Count -eq 1 -and @($c.DriverInstallerDirs)[0] -eq 'C:\AMD') (@($c.DriverInstallerDirs) -join ' | ')
 Check 'No personal defaults: WingetExclude and BloatApps are empty' (@($Script:DefaultConfig.WingetExclude).Count -eq 0 -and @($Script:DefaultConfig.BloatApps).Count -eq 0)
 
+# 12) Loading WinTidy.ps1 (1.15.1): a fresh process must load without CommandNotFound errors (Test-SafeDeleteRoot was used before its definition)
+$loadDir = Join-Path ([IO.Path]::GetTempPath()) 'wintidy-loadtest'
+Remove-Item $loadDir -Recurse -Force -ErrorAction SilentlyContinue
+$psExe = (Get-Process -Id $PID).Path
+$ps1 = (Resolve-Path -LiteralPath (Join-Path $root 'WinTidy.ps1')).Path
+$loadCmd = '$Error.Clear(); . ''__PS1__'' -DataPath ''__DATA__''; $nf = @($Error | Where-Object { $_.Exception -is [System.Management.Automation.CommandNotFoundException] }).Count; Write-Output "ERRORS=$($Error.Count)"; Write-Output "NOTFOUND=$nf"; Write-Output "DRIVERDIRS=$(@($Script:Cfg.DriverInstallerDirs).Count)"'
+$loadCmd = $loadCmd.Replace('__PS1__', $ps1).Replace('__DATA__', (Join-Path $loadDir 'data'))
+$eapBefore = $ErrorActionPreference; $ErrorActionPreference = 'Continue'  # errors of the child process are checked below, not thrown here
+$loadOut = @(& $psExe -NoProfile -ExecutionPolicy Bypass -Command $loadCmd 2>$null)
+$ErrorActionPreference = $eapBefore
+$loadVals = @{}; foreach ($l in $loadOut) { if ([string]$l -match '^(\w+)=(\d+)$') { $loadVals[$Matches[1]] = [int]$Matches[2] } }
+Check 'Loading WinTidy.ps1 in a fresh process: no CommandNotFound errors' ($loadVals.ContainsKey('NOTFOUND') -and $loadVals.NOTFOUND -eq 0) ($loadOut -join ' | ')
+if ($env:OS -eq 'Windows_NT') {
+    Check 'Loading WinTidy.ps1 on Windows: no errors at all' ($loadVals.ContainsKey('ERRORS') -and $loadVals.ERRORS -eq 0) ($loadOut -join ' | ')
+    Check 'Loading WinTidy.ps1 on Windows: the 3 default driver installer folders are kept' ($loadVals.DRIVERDIRS -eq 3) ($loadOut -join ' | ')
+}
+Remove-Item $loadDir -Recurse -Force -ErrorAction SilentlyContinue
+
+# 13) Scheduled tasks: a COM handler action has no program path and must not reach path resolution (1.15.1)
+function Get-ScheduledTask { param($ErrorAction) @([pscustomobject]@{ TaskName = 'ComHandler'; TaskPath = '\'; Author = 'Nico'; State = 'Ready'; Triggers = @(); Actions = @([pscustomobject]@{ Execute = $null; Arguments = $null; ClassId = '{00000000-0000-0000-0000-000000000000}' }) }) }
+$Error.Clear(); $tkErr = $null; $tk = @()
+try { $tk = @(& (Rule 'TSK-ANTIPATTERN').Detect) } catch { $tkErr = $_.Exception.Message }
+$tkIllegal = @($Error | Where-Object { "$_" -match 'Illegal characters' }).Count
+Check 'Task scan: COM handler action (no Execute) gives no finding and no path errors' ($null -eq $tkErr -and $tk.Count -eq 0 -and $tkIllegal -eq 0) "$tkErr $($tk.Count) $tkIllegal"
+
+# 14) Windows support table: builds 22000, 26300 and 28000 present, all dates yyyy-MM-dd (1.15.1)
+$ws = $Script:DefaultConfig.WindowsSupportEnd
+Check 'Windows support table has 22000, 26300 and 28000' ($ws.Contains('22000') -and $ws.Contains('26300') -and $ws.Contains('28000'))
+$badDates = @($ws.Keys | Where-Object { $d = [datetime]::MinValue; -not [datetime]::TryParseExact([string]$ws[$_], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d) })
+Check 'Windows support table: all dates parse as yyyy-MM-dd' ($badDates.Count -eq 0) ($badDates -join ', ')
+
 Remove-Item $TestData -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "$fail test(s) failed" -ForegroundColor Red; exit 1 } else { Write-Host 'All rule tests passed' -ForegroundColor Green }

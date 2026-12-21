@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.1 – 2026-12-21
+**Load-order fix, complete Windows support table, quieter task scan**
+- Fixed: since 1.10.0 WinTidy called `Test-SafeDeleteRoot` while loading the configuration, before the function was defined. Every start printed three "not recognized" errors, and the driver installer folders (CLN-DRIVERINSTALL) were empty, so that rule never found anything. The function now sits above the configuration check. Tests: `Test-Rules.ps1` loads `WinTidy.ps1` in a fresh process and checks that no command-not-found error occurs and, on Windows, that the three default driver installer folders are kept.
+- Changed: the end-of-support table for Windows Home and Pro (`WindowsSupportEnd`) now also has builds 19041 to 19044, 22000, 26300 (26H2) and 28000 (26H1), so these versions get the end-of-support warning too. `WinTidy.config.example.json` lists the same values.
+- Fixed: the scheduled task check for own maintenance scripts (TSK-ANTIPATTERN) skips task actions without a program path (COM handler actions). It no longer passes an empty path to the path check, which printed "Illegal characters in path" errors during a scan.
+
 ## 1.15.0 – 2026-11-01
 **Exclusions on their own page**
 - App: the excluded points moved from the bottom of the *Recommendations* page to their own page **Exclusions** in the navigation (between *Policies* and *History*), so the recommendations only show what can be done. The navigation entry shows the number of exclusions as a badge; without exclusions the page explains how to exclude a point. The link "N excluded - not counted" on the overview opens the new page. "Include again" / "Include all again" work as before.

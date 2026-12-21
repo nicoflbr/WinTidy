@@ -9,6 +9,25 @@ permissions:
   contents: read
 
 jobs:
+  analyze:
+    name: PSScriptAnalyzer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Fixed version: a new release of the analyzer must not turn the workflow red by itself
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Scope CurrentUser -Force
+
+      - name: Analyze
+        shell: pwsh
+        run: |
+          $out = @(& ./tests/Test-Analyzer.ps1 -Required 6>&1 | ForEach-Object { Write-Host $_; "$_" })
+          $code = $LASTEXITCODE
+          foreach ($l in @($out | Where-Object { $_ -like 'FAILED*' } | Select-Object -First 10)) { Write-Host "::error title=PSScriptAnalyzer::$($l -replace '%', '%25')" }
+          exit $code
+
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -32,7 +51,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = 0
-          foreach ($t in 'Test-Parse', 'Test-Report', 'Test-Hardware', 'Test-GuiApi', 'Test-Update', 'Test-Debloat', 'Test-Storage', 'Test-Perf', 'Test-Features', 'Test-Rules', 'Test-Exclusions', 'Test-Policies') {
+          foreach ($t in 'Test-Parse', 'Test-LoadOrder', 'Test-Report', 'Test-Hardware', 'Test-GuiApi', 'Test-Update', 'Test-Debloat', 'Test-Storage', 'Test-Perf', 'Test-Features', 'Test-Rules', 'Test-Exclusions', 'Test-Policies') {
             Write-Host "::group::$t"
             $out = @(& ${{ matrix.exe }} -NoProfile -ExecutionPolicy Bypass -File "tests/$t.ps1" 2>&1 | ForEach-Object { Write-Host $_; "$_" })
             $code = $LASTEXITCODE

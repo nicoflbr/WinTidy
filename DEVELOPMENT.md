@@ -30,6 +30,7 @@ WinTidy\
   WinTidy App.cmd        # launcher for the app (hidden console, the app requests admin rights itself)
   WinTidy.cmd            # command line launcher: requests admin rights, passes parameters through
   lang\de.psd1           # German texts (key = English text in the code, see section 3a)
+  PSScriptAnalyzerSettings.psd1  # analyzer rules, each excluded rule with its reason (not part of the release ZIP)
   WinTidy.config.json    # shipped deviations from the defaults (merged with $Script:DefaultConfig)
   WinTidy.config.local.json      # optional personal settings for this PC (in .gitignore, never shipped)
   WinTidy.config.example.json    # all keys with default values (not loaded, generated from DefaultConfig)
@@ -42,6 +43,8 @@ WinTidy\
   .github\workflows\release.yml  # tag v* -> ZIP + .sha256 + GitHub release with the CHANGELOG section
   tests\
     Test-Parse.ps1       # syntax of all .ps1, unique rule IDs, completeness of lang\de.psd1
+    Test-LoadOrder.ps1   # load-time calls before the definition, function names hidden by built-in aliases
+    Test-Analyzer.ps1    # PSScriptAnalyzer with PSScriptAnalyzerSettings.psd1 (own job in tests.yml)
     Test-Report.ps1      # synthetic snapshots -> comparison + HTML report in English and German (also runs on Linux/pwsh)
     Test-Hardware.ps1    # hardware rating, score, cooling test with synthetic values
     Test-GuiApi.ps1      # interface engine <-> app with test rules
@@ -377,6 +380,8 @@ Adjust weights if needed. The score is a conversation starter, not an absolute t
 
 ```powershell
 pwsh ./tests/Test-Parse.ps1     # syntax, BOM, PS7 operators, unique rule IDs, German dictionary complete (exit code = number of errors)
+pwsh ./tests/Test-LoadOrder.ps1 # nothing is called before its definition while loading, no function is named like a built-in alias
+pwsh ./tests/Test-Analyzer.ps1  # PSScriptAnalyzer; skipped if the module is missing (Install-Module PSScriptAnalyzer -Scope CurrentUser)
 pwsh ./tests/Test-Report.ps1    # builds the report from test data in the temp folder, in English and German (also checks the hardware section)
 pwsh ./tests/Test-Hardware.ps1  # scenarios for cooling/fans/GPU/drives/battery, score, cooling test (English and German texts)
 pwsh ./tests/Test-GuiApi.ps1    # app interface: findings, RP-FEHLT, OhneRP, cancel, battery, server/company PC, restore preview

@@ -12,12 +12,13 @@ Short version of the hard rules:
 - Deleting folders found by a heuristic: set them aside with `Move-ToQuarantine` (renamed in place, undo type `Ordner`), `CLN-QUARANTINE` deletes them later.
 - Registry changes only via `Set-RegValueWithUndo` (single-value undo); add new keys to `$Script:RestoreKeyAllow`. Delete folders only with `Remove-TreeNoFollow`/`Get-OldFiles` (they don't follow junctions).
 - Hardware points: `Stufe` ok|warn|krit|'' and `Wertung` dauer|moment (snapshots in time don't count in the score).
+- Load-time code must not call functions defined further down, and no function (nested ones too) may be named like a built-in alias: aliases win over functions (`Test-LoadOrder.ps1`).
 - Stay compatible with PowerShell 5.1: no `?:`, `??`, no classes, no `-Parallel`.
 - Only add snapshot fields, never rename them. Internal values (categories, risk levels, status codes, snapshot labels, undo types) stay German – translate only for display.
 - User-facing texts in English with `T 'Text'` (literal first argument, placeholders `{0}`), German translation in `lang/de.psd1`. Keys must be unique ignoring case.
 - Save `.ps1` files as UTF-8 with BOM and CRLF. No typographic quotes (“ ” „ ‘ ’) in PowerShell strings – they end the string.
 - New rule → also add a plain-language text to `$Script:Friendly` (and its German translation).
-- After changes run: `pwsh ./tests/Test-Parse.ps1`, `pwsh ./tests/Test-Report.ps1`, `pwsh ./tests/Test-Hardware.ps1`, `pwsh ./tests/Test-GuiApi.ps1`, `pwsh ./tests/Test-Update.ps1`, `pwsh ./tests/Test-Debloat.ps1`, `pwsh ./tests/Test-Storage.ps1` and `pwsh ./tests/Test-Perf.ps1`, `pwsh ./tests/Test-Features.ps1`, `pwsh ./tests/Test-Rules.ps1`, `pwsh ./tests/Test-Exclusions.ps1` and `pwsh ./tests/Test-Policies.ps1`.
+- After changes run: `pwsh ./tests/Test-Parse.ps1`, `pwsh ./tests/Test-LoadOrder.ps1`, `pwsh ./tests/Test-Analyzer.ps1` (needs the module PSScriptAnalyzer), `pwsh ./tests/Test-Report.ps1`, `pwsh ./tests/Test-Hardware.ps1`, `pwsh ./tests/Test-GuiApi.ps1`, `pwsh ./tests/Test-Update.ps1`, `pwsh ./tests/Test-Debloat.ps1`, `pwsh ./tests/Test-Storage.ps1` and `pwsh ./tests/Test-Perf.ps1`, `pwsh ./tests/Test-Features.ps1`, `pwsh ./tests/Test-Rules.ps1`, `pwsh ./tests/Test-Exclusions.ps1` and `pwsh ./tests/Test-Policies.ps1`.
 - Hardware: fan curves are not readable for Windows – only measure the effect, change nothing in the BIOS/on fans. New data sources as their own `Get-*` function so that `Test-Hardware.ps1` can replace them.
 - Keep `$Script:Version` and `CHANGELOG.md` in sync.
 - Updater (section 3b in `DEVELOPMENT.md`): HTTPS + GitHub hosts only, checksum required, nothing is installed without the package checks, always with backup and rollback. Never weaken these checks; network access stays in replaceable `Get-*`/`Save-*` functions.

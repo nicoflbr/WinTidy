@@ -115,6 +115,8 @@ pwsh ./tests/Test-Features.ps1
 pwsh ./tests/Test-Rules.ps1
 pwsh ./tests/Test-Exclusions.ps1
 pwsh ./tests/Test-Policies.ps1
+pwsh ./tests/Test-LoadOrder.ps1
+pwsh ./tests/Test-Analyzer.ps1   # needs: Install-Module PSScriptAnalyzer -Scope CurrentUser
 ```
 
 GitHub Actions runs them on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request. Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and the rule contract in [DEVELOPMENT.md](DEVELOPMENT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

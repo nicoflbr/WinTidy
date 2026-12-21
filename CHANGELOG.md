@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0 – 2026-12-21
+**Setup program and uninstaller**
+- New: `WinTidy-Setup-v1.16.0.exe` installs WinTidy for all users to `C:\Program Files\WinTidy`, where only administrators can change the scripts, with Start menu entries for the app and the command line and an optional desktop shortcut. German and English, also unattended (`/VERYSILENT`). The portable ZIP stays available.
+- New: uninstaller under "Installed apps". It removes the program completely, including files added by self-updates, and asks whether the stored data (checks, reports, exclusions, settings, undo backups) should go too; by default it stays (unattended: `/DELETEDATA`). Uninstalling does not undo optimizations.
+- Self-updates also work for the installed copy; "Installed apps" then shows the new version.
+- WinTidy has its own icon (setup, shortcuts).
+- The setup is not code-signed, so Windows SmartScreen may show a warning. A `.sha256` file is attached to the release.
+- Tests: new `Test-Installer.ps1` installs, starts, updates and removes WinTidy on the GitHub runner, for every push and before every release.
+
 ## 1.15.2 – 2026-12-21
 **Fix: undoing an optimization ("Restore")**
 - Fixed: the helper function that records each restored entry was named `R`, but `r` is a built-in PowerShell alias (`Invoke-History`), and aliases win over functions. Settings were reset on the command line, but every entry printed errors and the result said "0 restored"; if the error was caught further up, restoring stopped after the first entry. This affected all versions so far. The function has a new name; `Test-GuiApi.ps1` now checks a restore with several entries, one of them failing.

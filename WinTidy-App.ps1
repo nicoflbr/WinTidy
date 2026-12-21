@@ -2404,7 +2404,7 @@ $UI.BtnShortcut.Add_Click({
         $sh = New-Object -ComObject WScript.Shell; $s = $sh.CreateShortcut($lnk)
         $s.TargetPath = "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
         $s.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$AppPath`""
-        $s.WorkingDirectory = $AppRoot; $s.IconLocation = "$env:windir\System32\cleanmgr.exe,0"; $s.Description = (T 'WinTidy – PC care'); $s.WindowStyle = 7
+        $s.WorkingDirectory = $AppRoot; $ico = Join-Path $AppRoot 'wintidy.ico'; $s.IconLocation = $(if (Test-Path -LiteralPath $ico) { "$ico,0" } else { "$env:windir\System32\cleanmgr.exe,0" }); $s.Description = (T 'WinTidy – PC care'); $s.WindowStyle = 7
         $s.Save()
         $bytes = [IO.File]::ReadAllBytes($lnk); $bytes[0x15] = $bytes[0x15] -bor 0x20; [IO.File]::WriteAllBytes($lnk, $bytes)   # "Run as administrator"
         Show-Msg (T 'The shortcut "WinTidy" is now on the desktop.') | Out-Null

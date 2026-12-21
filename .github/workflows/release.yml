@@ -50,6 +50,16 @@ jobs:
           $hash = (Get-FileHash -LiteralPath "$name.zip" -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText((Join-Path $PWD "$name.zip.sha256"), "$hash  $name.zip`n", (New-Object Text.UTF8Encoding $false))
 
+      - name: Build installer
+        shell: powershell
+        run: ./installer/Build-Installer.ps1
+
+      - name: Test installer (install, update, uninstall on this runner)
+        shell: powershell
+        run: |
+          & ./tests/Test-Installer.ps1 -OnThisPC
+          exit $LASTEXITCODE
+
       - name: Publish release
         shell: pwsh
         env:
@@ -61,4 +71,4 @@ jobs:
           $notes = New-Object System.Collections.Generic.List[string]
           for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notlike '## *'; $i++) { $notes.Add($lines[$i]) }
           $notes -join "`n" | Out-File notes.md -Encoding utf8
-          gh release create $env:TAG "WinTidy-$env:TAG.zip" "WinTidy-$env:TAG.zip.sha256" --title "WinTidy $ver" --notes-file notes.md
+          gh release create $env:TAG "WinTidy-$env:TAG.zip" "WinTidy-$env:TAG.zip.sha256" "dist/WinTidy-Setup-$env:TAG.exe" "dist/WinTidy-Setup-$env:TAG.exe.sha256" --title "WinTidy $ver" --notes-file notes.md

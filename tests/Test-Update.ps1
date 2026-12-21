@@ -26,6 +26,9 @@ function Get-LatestRelease { if ($Script:MockThrow) { throw $Script:MockThrow };
 function Save-WtHttpFile([string]$Url, [string]$Path, [int64]$MaxBytes) { $Script:SavedUrls.Add($Url); Copy-Item -LiteralPath $Script:MockZip -Destination $Path -Force }
 function Get-WtHttpText([string]$Url, [string]$Accept = '*/*', [int]$MaxBytes = 1MB) { $Script:MockShaText }
 function Test-WtDataRootSafe([string]$Path) { $Script:MockSafe }
+$Script:MockEntry = $null; $Script:ShownVersion = ''
+function Get-WtInstallEntry { $Script:MockEntry }
+function Set-WtInstallVersion([string]$Version) { if ($Version -eq '9.9.9') { throw 'denied' }; $Script:ShownVersion = $Version }
 
 # --- Helpers ---
 $OldEngine = "`$Script:Version = '1.0.0'`r`n# old engine`r`n"
@@ -183,6 +186,13 @@ Check 'Apply: new files added, language file replaced' ((Test-Path -LiteralPath 
 Check 'Apply: existing WinTidy.config.json is never overwritten' ((Read-Txt (Join-Path $AppDir 'WinTidy.config.json')) -eq $OwnConfig)
 Check 'Apply: backup of the old files' ((Read-Txt (Join-Path $UpdDir 'backup/1.0.0/WinTidy.ps1')) -eq $OldEngine -and (Read-Txt (Join-Path $UpdDir 'backup/1.0.0/lang/de.psd1')) -eq "@{ 'old' = 'alt' }" -and $a.Sicherung -like '*1.0.0')
 Check 'Apply: no temporary files, no journal, staging removed' (@(Get-ChildItem -LiteralPath $AppDir -Recurse -Force -Filter '*.wt*').Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $UpdDir 'journal.json')) -and -not (Test-Path -LiteralPath $Staged))
+Check 'Apply: portable copy, no entry in "Installed apps" is touched' ($Script:ShownVersion -eq '')
+$Script:MockEntry = [pscustomobject]@{ InstallLocation = $AppDir + '\' }
+Check 'Installed copy: "Installed apps" gets the new version' ((Update-WtInstallEntry '2.0.0') -and $Script:ShownVersion -eq '2.0.0')
+Check 'Installed copy: an entry that cannot be written is no error' (-not (Update-WtInstallEntry '9.9.9') -and $Script:ShownVersion -eq '2.0.0')
+$Script:MockEntry = [pscustomobject]@{ InstallLocation = 'C:\Program Files\Other\' }
+Check 'Portable copy next to an installation: entry stays as it is' (-not (Update-WtInstallEntry '3.0.0') -and $Script:ShownVersion -eq '2.0.0')
+$Script:MockEntry = $null
 Check 'Apply: update.log written' ((Test-Path -LiteralPath (Join-Path $UpdDir 'update.log')) -and (Read-Txt (Join-Path $UpdDir 'update.log')) -like '*Installed version 2.0.0*')
 Check 'Apply twice: second call has nothing to install' ((Invoke-GuiUpdateApply).Status -eq 'FEHLER')
 

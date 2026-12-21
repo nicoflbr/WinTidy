@@ -18,7 +18,7 @@ $testSettings = @{ Severity = $settings.Severity; Rules = $settings.Rules
     ExcludeRules = @($settings.ExcludeRules) + 'PSAvoidOverwritingBuiltInCmdlets', 'PSAvoidUsingCmdletAliases', 'PSAvoidUsingInvokeExpression', 'PSUseDeclaredVarsMoreThanAssignments' }
 
 $fail = 0
-$files = @('WinTidy.ps1', 'WinTidy-App.ps1', 'lang/de.psd1' | ForEach-Object { Get-Item -LiteralPath (Join-Path $root $_) }) + @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1')
+$files = @('WinTidy.ps1', 'WinTidy-App.ps1', 'lang/de.psd1' | ForEach-Object { Get-Item -LiteralPath (Join-Path $root $_) }) + @(Get-ChildItem -LiteralPath $PSScriptRoot, (Join-Path $root 'installer') -Filter '*.ps1')
 foreach ($f in $files) {
     $s = if ($f.DirectoryName -eq $PSScriptRoot) { $testSettings } else { $settings }
     $found = @(Invoke-ScriptAnalyzer -Path $f.FullName -Settings $s)

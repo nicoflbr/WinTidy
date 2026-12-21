@@ -2,7 +2,7 @@
 
 **Evidence-based cleanup and tuning for Windows 10 and 11.** WinTidy measures your PC first, explains every suggestion in plain language, asks before it changes anything, and then shows you the before/after result.
 
-- No installer, no dependencies. It runs on the built-in Windows PowerShell 5.1.
+- Setup program or portable ZIP, no dependencies. It runs on the built-in Windows PowerShell 5.1.
 - Generic rules only. There are no hard-coded paths, user names or programs, so it works on any PC.
 - Everything is logged and backed up. Settings can be rolled back individually.
 - Includes a friendly desktop app for non-technical users and a scriptable command line for IT pros.
@@ -14,7 +14,11 @@
 
 ## Quick start
 
-1. Download the latest release (or **Code → Download ZIP**) and extract it anywhere, for example to a USB stick.
+**Install (recommended):** download `WinTidy-Setup-v….exe` from the [latest release](https://github.com/nicoflbr/WinTidy/releases/latest), run it and start **WinTidy** from the Start menu. Then click **Check now** - this only measures; nothing is changed. The setup is not code-signed, so Windows SmartScreen may show a warning (**More info → Run anyway**); you can compare the file with the `.sha256` file of the release first. To remove WinTidy, use **Settings → Apps → Installed apps**.
+
+**Portable:**
+
+1. Download the ZIP of the latest release (or **Code → Download ZIP**) and extract it anywhere, for example to a USB stick.
 2. Windows marks downloaded files as "from the internet". To avoid security prompts, right-click the ZIP → **Properties** → tick **Unblock** *before* extracting. Alternatively, run this in PowerShell inside the extracted folder:
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
@@ -116,6 +120,7 @@ pwsh ./tests/Test-Rules.ps1
 pwsh ./tests/Test-Exclusions.ps1
 pwsh ./tests/Test-Policies.ps1
 pwsh ./tests/Test-LoadOrder.ps1
+pwsh ./tests/Test-Installer.ps1  # only with -OnThisPC on a test machine: really installs and removes WinTidy
 pwsh ./tests/Test-Analyzer.ps1   # needs: Install-Module PSScriptAnalyzer -Scope CurrentUser
 ```
 

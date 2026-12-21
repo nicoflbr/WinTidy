@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.15.2'
+$Script:Version = '1.16.0'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -4769,6 +4769,20 @@ function Invoke-GuiUpdateStage {
     }
 }
 
+# Installed with the setup program? The key belongs to the AppId in installer\WinTidy.iss (access to the registry: the tests replace both)
+function Get-WtInstallKey { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{301CFCAA-CFB7-4A84-8BBC-5C0FB569614F}_is1' }
+function Get-WtInstallEntry { Get-ItemProperty -LiteralPath (Get-WtInstallKey) -ErrorAction SilentlyContinue }
+function Set-WtInstallVersion([string]$Version) { Set-ItemProperty -LiteralPath (Get-WtInstallKey) -Name 'DisplayVersion' -Value $Version -ErrorAction Stop }
+# After a self-update "Installed apps" must show the new version. Only for the installed copy, never for a portable one.
+function Update-WtInstallEntry([string]$Version) {
+    try {
+        $e = Get-WtInstallEntry
+        if (-not $e -or -not $e.InstallLocation -or ([string]$e.InstallLocation).TrimEnd('\') -ine ([string]$Script:ToolRoot).TrimEnd('\')) { return $false }
+        Set-WtInstallVersion $Version
+        return $true
+    } catch { Add-WtUpdateLog ('Installed apps entry not updated: ' + $_.Exception.Message); return $false }
+}
+
 # Replaces the program files with the staged version. Keeps a copy of the old files, never overwrites an existing
 # WinTidy.config.json, and rolls everything back if a step fails. Status: OK | GESPERRT | FEHLER.
 function Invoke-GuiUpdateApply {
@@ -4838,6 +4852,7 @@ function Invoke-GuiUpdateApply {
         $jr.Fertig = $true
         try { $jr | ConvertTo-Json -Depth 4 | Out-File -LiteralPath $journal -Encoding utf8; Remove-Item -LiteralPath $journal -Force } catch { }
         try { Remove-TreeNoFollow $stage } catch { }
+        $null = Update-WtInstallEntry ([string]$m.Version)
         Add-WtUpdateLog ('Installed version {0} (was {1}, {2} files replaced)' -f $m.Version, $Script:Version, $order.Count)
         return [pscustomobject]@{ Status = 'OK'; Version = [string]$m.Version; Geaendert = $order.Count; Sicherung = $bk; Meldung = ''; Zurueck = $false }
     } catch {

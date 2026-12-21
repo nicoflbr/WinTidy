@@ -2,11 +2,26 @@
 
 Evidence-based cleanup and tuning for Windows 10/11 – measured before, asks before changing, proven result afterwards.
 
-WinTidy is a single PowerShell script without installation and without dependencies. It runs on the built-in Windows PowerShell 5.1 and works on any PC, because it only uses generic rules and knows no fixed paths or programs.
+WinTidy consists of PowerShell scripts without dependencies. You can install it or run it from any folder. It runs on the built-in Windows PowerShell 5.1 and works on any PC, because it only uses generic rules and knows no fixed paths or programs.
 
-## Download
+## Install and uninstall
 
-Download the latest version under **Releases** (or **Code → Download ZIP**). Windows marks downloaded files as "from the internet". To avoid security prompts at startup, before extracting: right-click the ZIP file → **Properties** → tick **Unblock**. Alternatively, in PowerShell inside the extracted folder: `Get-ChildItem -Recurse | Unblock-File`.
+**Install:** run `WinTidy-Setup-v….exe` from **Releases**. It needs administrator rights, installs to `C:\Program Files\WinTidy` (only administrators can change the scripts there) and creates Start menu entries for the app and the command line; a desktop shortcut is optional. German and English. The setup is not code-signed: SmartScreen may warn (**More info → Run anyway**). Run a newer setup over the old version to update by hand; your configuration, data and exclusions stay. If you used the ZIP before: the installed app uses the same data, you can delete the old folder.
+
+**Uninstall:** Settings → Apps → Installed apps → WinTidy. The uninstaller asks whether the stored data (checks, reports, exclusions, settings, undo backups) should be deleted too; the default is to keep it. **Uninstalling does not undo optimizations.** If you want to undo something, do it in WinTidy first (History). Folders that WinTidy set aside (`….WinTidy-removed-…`) stay where they are.
+
+**Unattended (IT):**
+
+```powershell
+.\WinTidy-Setup-v1.16.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART                 # add /TASKS=desktopicon for a desktop shortcut
+& "$env:ProgramFiles\WinTidy\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART  # keeps the data; add /DELETEDATA to delete it
+```
+
+With `/DELETEDATA` (or "Yes" in the uninstaller) the per-user data is deleted for the account that runs the uninstaller; other accounts keep theirs under `%LOCALAPPDATA%\WinTidy` and `%APPDATA%\WinTidy`.
+
+## Portable version
+
+Download the ZIP of the latest version under **Releases** (or **Code → Download ZIP**). Windows marks downloaded files as "from the internet". To avoid security prompts at startup, before extracting: right-click the ZIP file → **Properties** → tick **Unblock**. Alternatively, in PowerShell inside the extracted folder: `Get-ChildItem -Recurse | Unblock-File`.
 
 ## Language
 
@@ -19,7 +34,7 @@ The HTML report is written in the language of the run that creates it. Internal 
 
 ## The app (for everyone)
 
-Double-click `WinTidy App.cmd` → confirm the Windows prompt with **Yes** → the window opens.
+Start **WinTidy** from the Start menu (portable: double-click `WinTidy App.cmd`) → confirm the Windows prompt with **Yes** → the window opens.
 
 1. **Overview → "Check now"**: measures the PC, shows a health score (0–100) and the most important key figures. Nothing is changed.
 2. **Recommendations**: every improvement in plain words, with a traffic light ("Safe", "Check briefly", "Experts only"). The safe points are already ticked. Under "Details" you can deselect individual entries.
@@ -34,8 +49,8 @@ The app uses the same logic and the same data as the command line – you can us
 
 ## Command line (for IT pros)
 
-1. Copy the `WinTidy` folder anywhere (a USB stick works too).
-2. Double-click `WinTidy.cmd` → confirm admin rights → menu.
+1. Install WinTidy, or copy the portable `WinTidy` folder anywhere (a USB stick works too).
+2. Start **WinTidy (command line)** from the Start menu or double-click `WinTidy.cmd` → confirm admin rights → menu.
 3. **[1] Scan** → measures, checks all rules, opens the HTML report. Changes nothing.
 4. **[3] Apply** → restore point, then every rule with a confirmation prompt.
 5. Restart the PC normally 2–3 times, then **[1] Scan** again → the report shows "Did WinTidy help?" with the key figures, before/after including the boot time history.
@@ -210,7 +225,7 @@ The folder and file names are internal and stay German in both languages:
       backup\*.reg, backup\tasks\   # backups before every change (since 1.3 additionally single values in actions.jsonl)
 ```
 
-Tip for shared PCs: put the WinTidy folder itself into `C:\Program Files\WinTidy`, so that the script can only be changed by administrators too.
+Tip for shared PCs: use the setup program. It installs to `C:\Program Files\WinTidy`, so that the scripts can only be changed by administrators too.
 
 ## Undo
 

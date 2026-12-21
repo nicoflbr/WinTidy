@@ -24,6 +24,10 @@ WinTidy can update itself (opt-in, off by default). It only installs published r
 
 What this does **not** protect against: releases are **not code-signed**, and the checksum comes from the same GitHub release as the ZIP. Whoever controls the GitHub account or the release can ship code that runs with administrator rights. If that is not acceptable for your environment, leave updates off or set `"UpdateEnabled": false` in the configuration, and install versions yourself after reviewing them.
 
+## Setup program
+
+`WinTidy-Setup-v….exe` is built by the GitHub workflow of the release tag from `installer/WinTidy.iss` and, like the ZIP, is **not code-signed**; compare it with the `.sha256` file of the release. It installs to `%ProgramFiles%\WinTidy`, where only administrators can change the scripts. A portable copy in a folder you can write to does not have this protection: any program running under your account could change the scripts that you later start with administrator rights.
+
 ## Scope
 
 Examples of what is in scope:

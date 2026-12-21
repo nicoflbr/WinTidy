@@ -34,6 +34,7 @@ WinTidy\
   WinTidy.config.json    # shipped deviations from the defaults (merged with $Script:DefaultConfig)
   WinTidy.config.local.json      # optional personal settings for this PC (in .gitignore, never shipped)
   WinTidy.config.example.json    # all keys with default values (not loaded, generated from DefaultConfig)
+  installer\             # setup program: WinTidy.iss (Inno Setup 6), Build-Installer.ps1, icon (section 3j)
   README.md              # GitHub start page
   USAGE.md               # user guide
   DEVELOPMENT.md         # this document
@@ -44,6 +45,7 @@ WinTidy\
   tests\
     Test-Parse.ps1       # syntax of all .ps1, unique rule IDs, completeness of lang\de.psd1
     Test-LoadOrder.ps1   # load-time calls before the definition, function names hidden by built-in aliases
+    Test-Installer.ps1   # setup program end to end (only with -OnThisPC on a test machine)
     Test-Analyzer.ps1    # PSScriptAnalyzer with PSScriptAnalyzerSettings.psd1 (own job in tests.yml)
     Test-Report.ps1      # synthetic snapshots -> comparison + HTML report in English and German (also runs on Linux/pwsh)
     Test-Hardware.ps1    # hardware rating, score, cooling test with synthetic values
@@ -234,6 +236,17 @@ Read-only analysis of the Group Policy and Intune/MDM state of **this** device: 
 - **App:** nav item `NavPolicies` / page `PagePolicies`, visible on managed PCs (`Context.Verwaltet`), in expert mode or once an analysis exists (`Update-PolicyNav`). Opening it analyzes once (`Start-PolicyScan`, kind `scan`); tiles per kind, a card with the processing times, one card per finding (details in a read-only text box so admins can copy GPO names). Since 1.14 the tiles are toggle filters (`$State.PolFilter` = kind or `Intune`, `Set-PolFilter`; mouse, Enter/Space, `PolFilterBar` with "Show all"; tiles with 0 not clickable; a filter whose count is 0 after a new scan is dropped), and "Export CSV ..." copies the engine's CSV via a save dialog (the UI thread does not build CSV itself). The kind names are translated in the app itself (`Get-PolKindText`), because the UI thread does not load the engine.
 - **Never:** write policies, run `gpupdate`, query the domain (RSAT) or Microsoft Graph. `Test-Policies.ps1` checks the section for registry writes and `gpupdate`.
 - **Tests:** `tests/Test-Policies.ps1` (synthetic gpresult XML, events and registry).
+
+### 3j. Setup program (since 1.16)
+
+Inno Setup 6 script `installer\WinTidy.iss`, built by `installer\Build-Installer.ps1` (version from `$Script:Version`, output `dist\`). `release.yml` builds and tests it and publishes it with its `.sha256` next to the ZIP.
+
+- **Target:** `%ProgramFiles%\WinTidy`, for all users, administrator rights. The folder page is off; `/DIR=` works only for a folder called `WinTidy`, because the uninstaller cleans up that folder.
+- **AppId** `{301CFCAA-CFB7-4A84-8BBC-5C0FB569614F}` must never change: setup, uninstaller and `Get-WtInstallKey` find the installation by it.
+- **Self-update stays the same** (ZIP, section 3b). Afterwards `Update-WtInstallEntry` writes the new version to "Installed apps", only if `InstallLocation` is the running copy. The setup refuses to replace a newer version (asks; unattended: stops).
+- **ZIP and setup contain the same files**, the setup additionally `wintidy.ico`. Never put the icon (or other binary files) into the ZIP: `Test-WtUpdatePath` of all versions so far would refuse the whole update.
+- **Uninstall:** closes only if the app is not running (`AppMutex`). Removes the program files including those added by self-updates (known text types in the root, `lang\`), the shortcuts and the desktop shortcut created by the app. Foreign files stay. If a release ever adds another subfolder, `RemoveProgramFiles` needs it too. Data and `WinTidy.config.local.json` only on request (`/DELETEDATA` when unattended). It never undoes optimizations; the dialog says so.
+- **Test:** `tests\Test-Installer.ps1 -OnThisPC` (job "Installer" in `tests.yml`): install, start of engine and app, self-update with the real latest release, reinstall, both kinds of uninstall. It changes the PC, so only on test machines.
 
 ## 4. Rule contract
 
@@ -519,7 +532,9 @@ Origin of the tool: assessment and two optimization rounds on the first test PC 
 - [x] English and German (1.4.0)
 - [x] Opt-in automatic updates from GitHub releases (1.5.0)
 - [ ] Updates: test on a real Windows PC with a real release (the 1.5.0 updater was only tested offline in CI); optionally a Windows service/scheduled task so that updates also happen when the app is not open
-- [ ] App: own icon (.ico)
+- [x] App: own icon (.ico) (1.16.0, setup program and shortcuts)
+- [x] Setup program and uninstaller (1.16.0)
+- [ ] winget package (manifest for the setup program)
 - [ ] Hardware: AMD GPU via ADLX/`amdsmi` (if present), history chart of the cooling test in app and report, GPU load in the cooling test
 - [ ] App: mark recommendations as "done" individually after applying instead of asking for a new check
 - [ ] Pester tests for `Resolve-CommandTarget`, the `Get-DriverPackages` parser, score and comparison

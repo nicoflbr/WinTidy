@@ -2,6 +2,9 @@
 WinTidy-Daten/
 *.log
 
+# Output of installer/Build-Installer.ps1
+dist/
+
 # Output of the diagnostic probes - contains hardware details of the PC it ran on
 tests/probe-*.json
 

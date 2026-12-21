@@ -28,6 +28,30 @@ jobs:
           foreach ($l in @($out | Where-Object { $_ -like 'FAILED*' } | Select-Object -First 10)) { Write-Host "::error title=PSScriptAnalyzer::$($l -replace '%', '%25')" }
           exit $code
 
+  installer:
+    name: Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        shell: powershell
+        run: ./installer/Build-Installer.ps1
+
+      # Really installs, updates and removes WinTidy on the runner
+      - name: Install, update, uninstall
+        shell: powershell
+        run: |
+          $out = @(& ./tests/Test-Installer.ps1 -OnThisPC 6>&1 | ForEach-Object { Write-Host $_; "$_" })
+          $code = $LASTEXITCODE
+          foreach ($l in @($out | Where-Object { $_ -like 'FAILED*' } | Select-Object -First 10)) { Write-Host "::error title=Installer::$($l -replace '%', '%25')" }
+          exit $code
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup
+          path: dist/
+
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

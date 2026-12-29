@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.18.1 – 2026-12-29
+**Orphaned entries are recognized more carefully**
+
+Fixed
+- `STA-ORPHAN`, `SVC-ORPHAN` and `TSK-ORPHAN` took a program for deleted when its path could not be checked at all (invalid characters, no access) or was written without `.exe`. Such entries are now left alone.
+- "Illegal characters in path" no longer appears in the error log when a startup entry, service or task contains such a path.
+
+Changed
+- Empty answers (for example no startup measurements) are remembered during a check instead of being queried again.
+- The overview of large files in the personal folders is faster.
+
 ## 1.18.0 – 2026-12-21
 **Whole tool reviewed: useful checks added, superfluous ones removed, no more endless waiting**
 

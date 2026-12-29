@@ -83,7 +83,7 @@ if ($AddExclusion) { $AddExclusion = @($AddExclusion | ForEach-Object { $_ -spli
 if ($RemoveExclusion) { $RemoveExclusion = @($RemoveExclusion | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Script:Version = '1.18.0'
+$Script:Version = '1.18.1'
 
 # =============================================================================
 #  Language (English is the source language, German comes from lang\de.psd1)
@@ -488,7 +488,11 @@ function Resolve-CommandTarget([string]$Command) {
     $exe = $null; $rest = ''
     if ($c -match '^"([^"]+)"\s*(.*)$') { $exe = $Matches[1]; $rest = $Matches[2] }
     elseif ($c -match '^(.+?\.(exe|com|bat|cmd|vbs|js|ps1|lnk|msc))(\s+(.*))?$') { $exe = $Matches[1]; $rest = $Matches[4] }
-    else { $exe = ($c -split '\s+')[0] }
+    else {
+        # Without quotes and without a file extension it is unclear where the path ends (C:\Program Files\Tool\svc -run)
+        if ($c -match '^[A-Za-z]:\\.*\s') { return $null }
+        $exe = ($c -split '\s+')[0]
+    }
     $leaf = ''; try { $leaf = Split-Path $exe -Leaf } catch { return $null }
     $interpreters = 'rundll32.exe', 'wscript.exe', 'cscript.exe', 'powershell.exe', 'pwsh.exe', 'cmd.exe', 'mshta.exe', 'regsvr32.exe', 'conhost.exe'
     if ($interpreters -contains $leaf.ToLower() -and $rest) {
@@ -501,14 +505,23 @@ function Resolve-CommandTarget([string]$Command) {
     }
     return $exe
 }
+# 'fehlt' only if Windows clearly says that the file does not exist: startup entries are removed and services disabled because of it.
+# Anything that cannot be checked (invalid characters, no access, path too long) is 'unbekannt'.
 function Get-TargetState([string]$Target) {
     if (-not $Target) { return 'unbekannt' }
     $Target = $Target -replace '^\\\?\?\\', '' -replace '^\\\\\?\\', ''
     # Never treat network paths as "orphaned" (NAS asleep, VPN disconnected) and never touch them with admin rights
     if ($Target.StartsWith('\\')) { return 'unbekannt' }
     if ($Target -notmatch '^[A-Za-z]:\\') { return 'unbekannt' }
+    if ($Target -match '["<>|*?\x00-\x1F]') { return 'unbekannt' }
     if (-not (Test-DriveExists $Target)) { return 'LaufwerkFehlt' }
-    if (Test-Path -LiteralPath $Target) { return 'ok' }
+    # Windows also starts "C:\Tool\app" when the file is called app.exe
+    foreach ($p in $Target, "$Target.exe") {
+        try { $null = [IO.File]::GetAttributes($p); return 'ok' }
+        catch [IO.FileNotFoundException] { continue }
+        catch [IO.DirectoryNotFoundException] { continue }
+        catch { return 'unbekannt' }
+    }
     return 'fehlt'
 }
 
@@ -875,7 +888,7 @@ function Backup-Task($Task) {
 #  Data sources
 # =============================================================================
 function Get-InstalledApps {
-    if ($Script:Cache.Apps) { return $Script:Cache.Apps }
+    if ($Script:Cache.ContainsKey('Apps')) { return $Script:Cache.Apps }
     $keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
     $Script:Cache.Apps = @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.ParentKeyName -and $_.SystemComponent -ne 1 } |
         Select-Object DisplayName, DisplayVersion, Publisher, InstallDate, InstallLocation, UninstallString, QuietUninstallString, EstimatedSize, PSChildName, PSPath)
@@ -883,7 +896,7 @@ function Get-InstalledApps {
 }
 
 function Get-BootEvents([int]$Max = 60) {
-    if ($Script:Cache.Boots) { return $Script:Cache.Boots }
+    if ($Script:Cache.ContainsKey('Boots')) { return $Script:Cache.Boots }
     $r = @()
     try {
         $r = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 100 } -MaxEvents $Max -ErrorAction Stop | ForEach-Object {
@@ -895,7 +908,7 @@ function Get-BootEvents([int]$Max = 60) {
     return $r
 }
 function Get-BootOffenders([int]$Days = 60) {
-    if ($Script:Cache.Offenders) { return $Script:Cache.Offenders }
+    if ($Script:Cache.ContainsKey('Offenders')) { return $Script:Cache.Offenders }
     $r = @()
     try {
         $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 101, 102, 103, 106, 109; StartTime = (Get-Date).AddDays(-$Days) } -ErrorAction Stop
@@ -925,7 +938,7 @@ function Get-ApprovedEnabled([string]$Key, [string]$Name) {
 # Language-independent key of a startup entry (also used by the score to match snapshot entries to excluded items)
 function Get-StartupKey($s) { return ("[{0}] {1} -> {2}" -f $s.Ort, $s.Name, $s.Ziel) }
 function Get-StartupItems {
-    if ($Script:Cache.Startup) { return $Script:Cache.Startup }
+    if ($Script:Cache.ContainsKey('Startup')) { return $Script:Cache.Startup }
     $list = New-Object System.Collections.Generic.List[object]
     $off = Get-BootOffenders
     $runKeys = @(
@@ -974,7 +987,7 @@ function Get-StartupItems {
 }
 
 function Get-DriverPackages {
-    if ($Script:Cache.Drivers) { return $Script:Cache.Drivers }
+    if ($Script:Cache.ContainsKey('Drivers')) { return $Script:Cache.Drivers }
     $raw = @(); try { $raw = @((Invoke-ProcessLimited "$env:windir\System32\pnputil.exe" '/enum-drivers' 120).Ausgabe -split "`r?`n") } catch { }
     $pk = New-Object System.Collections.Generic.List[object]; $cur = @{}
     foreach ($l in (@($raw) + '')) {
@@ -1150,8 +1163,7 @@ function Get-PersonalFileStats([int64]$MinBytes, [int]$OldDays, [int]$MaxFiles =
                 if (-not $seenFiles.Add($e.FullName)) { continue }
                 $n++; if ($n -gt $MaxFiles) { $voll = $true; break }
                 $len = [int64]$e.Length
-                $rel = (Get-PersonalFolderText $f.Art) + $e.FullName.Substring($ri.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar).Length)
-                if ($len -ge $MinBytes) { $big.Add([pscustomobject]@{ Art = $f.Art; Rel = $rel; Pfad = $e.FullName; Bytes = $len; Zeit = $e.LastWriteTime }) }
+                if ($len -ge $MinBytes) { $rel = (Get-PersonalFolderText $f.Art) + $e.FullName.Substring($ri.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar).Length); $big.Add([pscustomobject]@{ Art = $f.Art; Rel = $rel; Pfad = $e.FullName; Bytes = $len; Zeit = $e.LastWriteTime }) }
                 if ($f.Art -eq 'Downloads' -and $e.LastWriteTime -lt $limit -and $e.CreationTime -lt $limit) { $alt++; $altBytes += $len }
             }
         }
@@ -2665,7 +2677,7 @@ $Script:Rules = @(
                     if (-not $a.Execute) { continue }
                     $txt = "$($a.Execute) $($a.Arguments)"
                     $f = Resolve-CommandTarget ("`"$(([string]$a.Execute).Trim('"'))`" $($a.Arguments)")
-                    if ($f -and (Test-Path -LiteralPath $f) -and $f -match '\.(ps1|psm1|bat|cmd|vbs)$' -and (Get-Item $f).Length -lt 500KB) {
+                    if ($f -and $f -match '\.(ps1|psm1|bat|cmd|vbs)$' -and (Test-Path -LiteralPath $f -PathType Leaf -ErrorAction SilentlyContinue) -and (Get-Item -LiteralPath $f -Force).Length -lt 500KB) {
                         $raw = Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue
                         if ($f -match '\.ps') { $raw = [regex]::Replace($raw, '(?s)<#.*?#>', '') }
                         # Remove comments so that explanatory notes ("Prefetch is NOT deleted") do not trigger

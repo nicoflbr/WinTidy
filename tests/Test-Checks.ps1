@@ -144,5 +144,27 @@ Check 'Score: real errors still count' ((Get-HealthScore (New-Snap @() 60 0)).We
 Check 'Score: 11 startup programs cost points, protected ones do not count' ((Get-HealthScore (New-Snap $viele 0 0)).Wert -eq 95 -and (Get-HealthScore (New-Snap (@($viele | Select-Object -First 9) + 'SecurityHealth' + 'OneDrive') 0 0)).Wert -eq 100)
 Check 'Pure registry cleaning without benefit is gone' (-not (Rule 'STA-APPROVED-ORPHAN') -and -not (Rule 'CLN-WINSXS-INFO'))
 
+# Orphaned entries: 'fehlt' only if the file clearly does not exist (startup entries are removed and services disabled because of it)
+$echt = (Get-Command Test-DriveExists).ScriptBlock
+function Test-DriveExists { $true }
+Check 'Target: a missing file is missing' ((Get-TargetState 'C:\wintidy-does-not-exist\app.exe') -eq 'fehlt')
+foreach ($p in 'C:\Tool\app.exe" -x', 'C:\Tool\a|b.exe', 'C:\Tool\a*.exe', "C:\Tool\a$([char]7).exe") { Check "Target: a path that cannot be checked is not missing ($($p -replace '[^ -~]', '.'))" ((Get-TargetState $p) -eq 'unbekannt') (Get-TargetState $p) }
+Check 'Target: network paths are never missing' ((Get-TargetState '\\nas\tools\app.exe') -eq 'unbekannt')
+if ($PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows) {
+    $dir = Join-Path $TestData 'Tool [1]'; New-Item -ItemType Directory -Force $dir | Out-Null; [IO.File]::WriteAllText((Join-Path $dir 'svc.exe'), 'x')
+    Check 'Target: an existing file is found, also without .exe and with brackets' ((Get-TargetState (Join-Path $dir 'svc.exe')) -eq 'ok' -and (Get-TargetState (Join-Path $dir 'svc')) -eq 'ok')
+}
+${function:Test-DriveExists} = $echt
+Check 'Command: without quotes and extension the end of the path is unclear -> no statement' ($null -eq (Resolve-CommandTarget 'C:\Program Files\Tool\svc -run') -and (Get-TargetState (Resolve-CommandTarget 'C:\Program Files\Tool\svc -run')) -eq 'unbekannt')
+Check 'Command: quoted, unquoted with extension and interpreter as before' ((Resolve-CommandTarget '"C:\Program Files\Tool\a.exe" -x') -eq 'C:\Program Files\Tool\a.exe' -and (Resolve-CommandTarget 'C:\Program Files\Tool\a.exe -x') -eq 'C:\Program Files\Tool\a.exe' -and (Resolve-CommandTarget 'wscript.exe "C:\Tool\a.vbs"') -eq 'C:\Tool\a.vbs')
+
+# Empty answers are remembered as well
+$Script:Calls = 0
+function Get-WinEvent { $Script:Calls++; throw 'no events' }
+$Script:Cache = @{}; $null = Get-BootEvents; $null = Get-BootEvents; $null = Get-BootOffenders; $null = Get-BootOffenders
+Check 'Empty answers are queried only once' ($Script:Calls -eq 2) $Script:Calls
+Remove-Item function:Get-WinEvent
+$Script:Cache = @{}
+
 Remove-Item $TestData -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "$fail test(s) failed" -ForegroundColor Red; exit 1 } else { Write-Host 'All check tests passed' -ForegroundColor Green }

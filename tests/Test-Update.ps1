@@ -343,6 +343,23 @@ New-Item -ItemType Directory -Force $UpdDir | Out-Null
 Write-Txt (Join-Path $UpdDir 'journal.json') '{ this is not json'
 Check 'Corrupt journal does not break the check' ((Invoke-GuiUpdateCheck).Status -eq 'AKTUELL')
 
+# 14) A version that keeps failing is not tried forever
+Initialize-Env; $null = Set-MockRelease -Ver '2.0.0' -Digest ('0' * 64)
+Check 'Attempts: a new version is not given up' (-not (Invoke-GuiUpdateCheck).Aufgegeben)
+for ($i = 1; $i -lt $Script:UpdateMaxTries; $i++) { $null = Invoke-CheckAndStage }
+Check 'Attempts: still tried before the limit' (-not (Invoke-GuiUpdateCheck).Aufgegeben -and (Get-WtUpdateTries '2.0.0') -eq ($Script:UpdateMaxTries - 1))
+$null = Invoke-CheckAndStage
+$r = Invoke-GuiUpdateCheck
+Check 'Attempts: given up at the limit, but still reported as new' ($r.Status -eq 'NEU' -and $r.Aufgegeben -eq $true)
+$null = Set-MockRelease -Ver '2.0.1'
+Check 'Attempts: a newer version starts from zero' ((Invoke-GuiUpdateCheck).Aufgegeben -eq $false)
+$null = Set-MockRelease -Ver '2.0.0'
+$s = Invoke-CheckAndStage; $a = Invoke-GuiUpdateApply
+Check 'Attempts: a manual update still works and clears the counter' ($s.Status -eq 'BEREIT' -and $a.Status -eq 'OK' -and -not (Test-Path -LiteralPath (Join-Path $UpdDir 'versuche.json')))
+Initialize-Env; New-Item -ItemType Directory -Force $UpdDir | Out-Null
+Write-Txt (Join-Path $UpdDir 'versuche.json') '{ this is not json'
+Check 'Attempts: a corrupt counter counts as zero' ((Get-WtUpdateTries '2.0.0') -eq 0)
+
 Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "`n$fail check(s) failed" -ForegroundColor Red } else { Write-Host "`nAll update checks passed" -ForegroundColor Green }
 exit $fail

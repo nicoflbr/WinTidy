@@ -1010,7 +1010,7 @@ $RS.ApartmentState = 'STA'; $RS.ThreadOptions = 'ReuseThread'; $RS.Open()
 $RS.SessionStateProxy.SetVariable('Sync', $Sync)
 $RS.SessionStateProxy.SetVariable('Control', $Control)
 $RS.SessionStateProxy.SetVariable('EnginePath', $EnginePath)
-$State = @{ CoolTest = $null; Op = $null; Findings = @(); InfoFindings = @(); Snapshot = $null; ScanTime = $null; History = $null; LastResult = $null; Busy = $false; Version = ''; DataDir = $null; Context = $null; Locked = ''; EngineOk = $false; ForceClose = $false; Narrow = $false; Retry = $null; ErrReport = ''; UpdateBlocker = ''; UpdateHours = 24; UpdateMsg = ''; UpdateMode = ''; UpdateRunning = $false; UpdatedTo = '' }
+$State = @{ CoolTest = $null; Op = $null; Findings = @(); InfoFindings = @(); Snapshot = $null; ScanTime = $null; History = $null; LastResult = $null; Busy = $false; Version = ''; DataDir = $null; Context = $null; Locked = ''; EngineOk = $false; ForceClose = $false; Narrow = $false; Retry = $null; ErrReport = ''; UpdateBlocker = ''; UpdateHours = 24; UpdateMsg = ''; UpdateMode = ''; UpdateRunning = $false; UpdatedTo = ''; UpdateNew = ''; UpdateOffer = $false }
 $Stopwatch = New-Object System.Diagnostics.Stopwatch
 
 # Kind: init | scan | fix | undo | silent (background, without progress page)
@@ -1309,6 +1309,7 @@ function Update-Banners {
     $krit = @(@($State.Findings) + @($State.InfoFindings) | Where-Object { $_ -and "$($_.Id)" -eq 'HW-COOLING' } | ForEach-Object { @($_.Items) } | Where-Object { (Get-ItemLevel $_) -eq 'krit' -and (Get-ItemArea $_) -in 'Laufwerke', 'Speicher' -and (Get-ItemRating $_) -ne 'moment' })
     if ($krit.Count) { Add-Banner ((T 'Important: your PC reports a problem with a drive or the RAM. Back up your photos and documents to a USB stick or the cloud soon and have the PC checked. (') + [string]$krit[0].Label + ')') 'bad' }
     if ($State.Reminder) { Add-Banner ([string]$State.Reminder) 'info' (T 'Check now') { if (-not (Test-Busy)) { Start-Scan } } }
+    if ($State.UpdateOffer) { Add-Banner (T 'WinTidy {0} is available but could not be installed. The reason is shown under Settings, Updates.' $State.UpdateNew) 'info' (T 'Update now') { if (-not (Test-Busy)) { $State.UpdateMode = 'manual'; Start-UpdateInstall } } }
     if ($State.UpdatedTo) { Add-Banner ((T 'WinTidy was updated to version {0}. The new version is used after the next start.') -f $State.UpdatedTo) 'info' (T 'Restart now') { if (-not (Test-Busy)) { Restart-App } } }
     $UI.BannerPanel.Visibility = $(if ($UI.BannerPanel.Children.Count) { 'Visible' } else { 'Collapsed' })
     Update-PolicyNav
@@ -2462,6 +2463,7 @@ $UI.BtnShortcut.Add_Click({
 # =============================================================================
 #  Updates (settings card, automatic check at start)
 #  Check (silent) -> download and verify (silent) -> replace files (silent, window cannot be closed meanwhile).
+#  A version that failed too often is not tried again by itself (Aufgegeben); a banner then offers it.
 #  The running instance keeps using the old files it has already loaded; the new version starts after a restart.
 # =============================================================================
 function Get-UpdateCheckedTime {
@@ -2515,6 +2517,12 @@ function Complete-UpdateCheck($r, $err, $cancelled) {
             if ($manual) { Show-Msg ([string]$State.UpdateMsg) | Out-Null }
         }
         'NEU' {
+            $State.UpdateNew = [string]$r.Neu
+            if (-not $manual -and $r.Aufgegeben) {
+                $State.UpdateMsg = (T 'Version {0} failed several times and is no longer installed automatically. "Check for updates now" tries it again.' $State.UpdateNew); Update-UpdateUi
+                $State.UpdateOffer = $true; Update-Banners
+                return
+            }
             if ($manual) {
                 $State.UpdateMsg = (T 'A new version ({0}) is available.' ([string]$r.Neu)); Update-UpdateUi
                 if ((Show-Msg (T "Version {0} is available (you have {1}).`n`nInstall it now?" ([string]$r.Neu) ([string]$r.Aktuell)) 'YesNo' 'Question') -ne 'Yes') { return }
@@ -2529,6 +2537,7 @@ function Complete-UpdateCheck($r, $err, $cancelled) {
 }
 function Start-UpdateInstall {
     $State.UpdateMsg = (T 'Downloading the update …'); $State.UpdateRunning = $true; Update-UpdateUi
+    if ($State.UpdateOffer) { $State.UpdateOffer = $false; Update-Banners }
     if (-not (Start-Op 'updatestage' 'Invoke-GuiUpdateStage' { param($r, $err, $c) Complete-UpdateStage $r $err $c } -Silent)) {
         $State.UpdateRunning = $false; $State.UpdateMsg = (T 'The update could not be installed right now. WinTidy tries again later.'); Update-UpdateUi
     }
@@ -2539,6 +2548,7 @@ function Complete-UpdateStage($r, $err, $cancelled) {
         $State.UpdateRunning = $false
         if ($err) { Write-ErrLog "Update download: $err" }
         $State.UpdateMsg = $(if ($r -and $r.Meldung) { [string]$r.Meldung } else { (T 'The update did not work. Details are in the error log.') }); Update-UpdateUi
+        $State.UpdateOffer = $true; Update-Banners
         if ($State.UpdateMode -eq 'manual') { Show-Msg ([string]$State.UpdateMsg) 'OK' 'Warning' | Out-Null }
         return
     }
@@ -2556,6 +2566,7 @@ function Complete-UpdateApply($r, $err) {
         Update-Banners
     } else {
         $State.UpdateMsg = $(if ($r -and $r.Meldung) { [string]$r.Meldung } else { (T 'The update did not work. Details are in the error log.') })
+        $State.UpdateOffer = $true; Update-Banners
         if ($State.UpdateMode -eq 'manual') { Show-Msg ([string]$State.UpdateMsg) 'OK' 'Warning' | Out-Null }
     }
     Update-UpdateUi

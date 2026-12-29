@@ -242,7 +242,7 @@ Tip for shared PCs: use the setup program. It installs to `C:\Program Files\WinT
 
 WinTidy can keep itself up to date. This is **off by default**.
 
-- **App:** Settings → Updates → tick **Update WinTidy automatically**. WinTidy then checks GitHub for a new release at most once a day, downloads and installs it. Afterwards a banner offers **Restart now**; until you restart, the old version keeps running. **Check for updates now** does it on request and asks before installing.
+- **App:** Settings → Updates → tick **Update WinTidy automatically**. WinTidy then checks GitHub for a new release at most once a day, downloads and installs it. Afterwards a banner offers **Restart now**; until you restart, the old version keeps running. **Check for updates now** does it on request and asks before installing. If an update fails, a banner offers **Update now**; after three failed attempts WinTidy no longer tries this version by itself. Without an internet connection the automatic check shows no message.
 - **Command line:** `.\WinTidy.ps1 -Mode Update` (or **[U]** in the menu).
 - **What is installed:** only official releases of the configured repository (`nicoflbr/WinTidy`) from GitHub, downloaded over HTTPS. WinTidy compares the download with the SHA-256 checksum of the release and checks the package (allowed files, PowerShell syntax, version) before it touches anything.
 - **Safety net:** the replaced files are kept under `update\backup\<version>` in the data folder. If something goes wrong during the installation (or the PC loses power), the old files are put back automatically. Your `WinTidy.config.json` and `WinTidy.config.local.json` are not overwritten.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- Automatic updates: a version that could not be downloaded or installed three times is no longer tried again by itself. A manual update still works, and a newer version starts from zero.
+- If an update fails, a banner now says that a new version is available and offers **Update now**. Before, this was only visible in the settings.
+
 ## 1.18.1 – 2026-12-29
 **Orphaned entries are recognized more carefully**
 

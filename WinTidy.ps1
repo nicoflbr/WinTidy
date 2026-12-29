@@ -4818,6 +4818,7 @@ $Script:UpdateHostPattern = '(^|\.)(github\.com|githubusercontent\.com)$'
 $Script:UpdateMaxZipBytes = 20MB
 $Script:UpdateMaxFileBytes = 10MB
 $Script:UpdateMaxFiles = 100
+$Script:UpdateMaxTries = 3   # so often the app starts installing the same version by itself; afterwards it only shows a notice
 $Script:PendingUpdate = $null
 
 # 'v1.4.2' or '1.4.2' -> [version]; anything else (pre-release suffixes, text) -> $null
@@ -4851,6 +4852,24 @@ function Add-WtUpdateLog([string]$Text) {
         if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 200KB) { Remove-Item -LiteralPath $f -Force }
         ('{0}  {1}' -f (Get-Date -Format 's'), $Text) | Out-File -LiteralPath $f -Append -Encoding utf8
     } catch { }
+}
+
+# How often the installation of this version was started (update\versuche.json). Only the last version is remembered.
+function Get-WtUpdateTries([string]$Version) {
+    try {
+        $j = Get-Content -LiteralPath (Join-Path $Script:DataDir 'update\versuche.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        if ([string]$j.Version -eq $Version) { return [int]$j.Anzahl }
+    } catch { }
+    return 0
+}
+# Counted before the download, so that an installation that crashes or is cut off counts too
+function Add-WtUpdateTry([string]$Version) {
+    try {
+        $n = (Get-WtUpdateTries $Version) + 1
+        $d = Join-Path $Script:DataDir 'update'
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        [ordered]@{ Version = $Version; Anzahl = $n } | ConvertTo-Json | Out-File -LiteralPath (Join-Path $d 'versuche.json') -Encoding utf8
+    } catch { Add-WtUpdateLog ('Number of attempts not saved: ' + $_.Exception.Message) }
 }
 
 # Opens an https address. Redirects are followed by hand and only to GitHub hosts. The caller closes the response.
@@ -5030,7 +5049,8 @@ function Undo-WtUpdateFiles([string]$Upd) {
 
 # --- Interface for the app and the command line: check -> stage (download + verify) -> apply (replace files) ---
 
-# Status: AKTUELL | NEU | GESPERRT | FEHLER (internal values stay German); Meldung is the text for the user
+# Status: AKTUELL | NEU | GESPERRT | FEHLER (internal values stay German); Meldung is the text for the user.
+# Aufgegeben = this version failed too often: the app no longer installs it by itself
 function Invoke-GuiUpdateCheck {
     $Script:PendingUpdate = $null
     $blocker = Get-WtUpdateBlocker
@@ -5050,7 +5070,7 @@ function Invoke-GuiUpdateCheck {
     $Script:PendingUpdate = $rel
     $notes = [string]$rel.Notes
     if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + ' …' }
-    return [pscustomobject]@{ Status = 'NEU'; Meldung = ''; Aktuell = [string]$Script:Version; Neu = [string]$rel.Version; Notizen = $notes; Seite = [string]$rel.PageUrl }
+    return [pscustomobject]@{ Status = 'NEU'; Meldung = ''; Aktuell = [string]$Script:Version; Neu = [string]$rel.Version; Notizen = $notes; Seite = [string]$rel.PageUrl; Aufgegeben = ((Get-WtUpdateTries ([string]$rel.Version)) -ge $Script:UpdateMaxTries) }
 }
 
 # Downloads the release found by the last check, verifies it and unpacks it into the protected data folder.
@@ -5060,6 +5080,7 @@ function Invoke-GuiUpdateStage {
     if ($blocker) { return [pscustomobject]@{ Status = 'GESPERRT'; Meldung = $blocker } }
     $rel = $Script:PendingUpdate
     if (-not $rel) { return [pscustomobject]@{ Status = 'FEHLER'; Meldung = (T 'Please check for updates first.') } }
+    Add-WtUpdateTry ([string]$rel.Version)
     $upd = Join-Path $Script:DataDir 'update'
     $stage = Join-Path $upd 'staged'
     $dl = Join-Path $upd 'download'
@@ -5184,6 +5205,7 @@ function Invoke-GuiUpdateApply {
         $jr.Fertig = $true
         try { $jr | ConvertTo-Json -Depth 4 | Out-File -LiteralPath $journal -Encoding utf8; Remove-Item -LiteralPath $journal -Force } catch { }
         try { Remove-TreeNoFollow $stage } catch { }
+        try { Remove-Item -LiteralPath (Join-Path $upd 'versuche.json') -Force -ErrorAction SilentlyContinue } catch { }
         $null = Update-WtInstallEntry ([string]$m.Version)
         Add-WtUpdateLog ('Installed version {0} (was {1}, {2} files replaced)' -f $m.Version, $Script:Version, $order.Count)
         return [pscustomobject]@{ Status = 'OK'; Version = [string]$m.Version; Geaendert = $order.Count; Sicherung = $bk; Meldung = ''; Zurueck = $false }

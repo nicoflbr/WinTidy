@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 1.18.2 – 2026-12-29
+**Failed updates are no longer retried forever**
 
 Changed
 - Automatic updates: a version that could not be downloaded or installed three times is no longer tried again by itself. A manual update still works, and a newer version starts from zero.
